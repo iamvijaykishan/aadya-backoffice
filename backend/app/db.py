@@ -52,3 +52,24 @@ def strip(item):
     if not item:
         return item
     return {k: v for k, v in item.items() if k not in ("pk",)}
+
+
+def acquire_lock(name, seconds):
+    """Best-effort mutex so overlapping scheduler runs don't publish twice."""
+    import time
+    from botocore.exceptions import ClientError
+    now = int(time.time())
+    try:
+        table().put_item(
+            Item={"pk": "LOCK", "sk": name, "until": now + seconds},
+            ConditionExpression="attribute_not_exists(pk) OR #u < :now",
+            ExpressionAttributeNames={"#u": "until"}, ExpressionAttributeValues={":now": now})
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def release_lock(name):
+    table().delete_item(Key={"pk": "LOCK", "sk": name})

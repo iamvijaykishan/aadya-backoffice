@@ -22,6 +22,15 @@ def _grid():
 
 
 def tick(event=None, context=None):
+    if not db.acquire_lock("tick", 590):
+        return {"skipped": "another run is in progress"}
+    try:
+        return _tick()
+    finally:
+        db.release_lock("tick")
+
+
+def _tick():
     now = now_ist()
     app, s = config.get("app"), config.get("social")
     reels = social.list_reels()

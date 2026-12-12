@@ -224,7 +224,6 @@ Resources:
       Handler: app.jobs.tick_handler
       MemorySize: 1024
       Timeout: 600
-      ReservedConcurrentExecutions: 1
       Role: !GetAtt AppRole.Arn
       Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
       Environment:
