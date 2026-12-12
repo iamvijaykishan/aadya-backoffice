@@ -91,7 +91,7 @@ export function UploadModal({ onClose, onDone, endpoint = '/reels/upload-url', c
 }
 
 
-function ReviewMode({ reels, startId, onClose, onChanged }) {
+export function ReviewMode({ reels, startId, onClose, onChanged }) {
   const [ids] = useState(() => reels.map((r) => r.id))
   const [idx, setIdx] = useState(() => Math.max(0, reels.findIndex((r) => r.id === startId)))
   const [done, setDone] = useState({})
@@ -202,6 +202,19 @@ function ReviewMode({ reels, startId, onClose, onChanged }) {
           <Link className="small" to={'/social/reel/' + id} onClick={onClose}>Open full details (caption, platforms, schedule)</Link>
         </div>
       </div>
+    </div>
+  )
+}
+
+export function WatchModal({ item, onClose }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => { api(`/reels/${item.id}/download`).then((d) => setSrc(d.stream)).catch(() => {}) }, [item.id])
+  useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
+  return (
+    <div className="review-mode" role="dialog" aria-label={'Watch ' + item.title}>
+      <div className="rm-top"><strong>{item.title}</strong><span className="small muted">{item.folder} · v{item.version || 1}</span>
+        <button className="ghost" style={{ marginLeft: 'auto' }} onClick={onClose}>✕ Close</button></div>
+      <div className="rm-video" style={{ flex: 1 }}>{src ? <video src={src} controls autoPlay playsInline /> : <div className="small muted">Loading video…</div>}</div>
     </div>
   )
 }
