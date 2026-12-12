@@ -105,8 +105,24 @@ export default function SocialSettings() {
           <div><button className="sm" onClick={() => setSocial({ ...social, hashtagGroups: [...social.hashtagGroups, { name: 'New group', tags: '#aadya' }] })}>Add group</button></div>
         </section>
         <section className="card">
-          <h3>Caption rules</h3>
-          <label className="field">Always mention<input value={social.captionAlways} onChange={(e) => setSocial({ ...social, captionAlways: e.target.value })} /></label>
+          <h3>Caption: fixed parts</h3>
+          <p className="small muted" style={{ margin: 0 }}>Added to every caption under the product part, in this order.</p>
+          {(() => {
+            const b = social.captionBlocks || {}
+            const setB = (k, v) => setSocial({ ...social, captionBlocks: { ...b, [k]: v } })
+            const today = new Date().toISOString().slice(0, 10)
+            return <>
+              <label className="field">Current offer (leave empty when there's none)<textarea value={b.offer || ''} style={{ minHeight: 90 }} onChange={(e) => setB('offer', e.target.value)} /></label>
+              <label className="field">Offer ends on (left out of posts after this date)<input type="date" value={b.offerUntil || ''} onChange={(e) => setB('offerUntil', e.target.value)} />
+                {b.offerUntil && b.offerUntil < today && <span className="small" style={{ color: 'var(--danger)' }}>This offer has ended and is no longer added.</span>}</label>
+              <label className="field">Website line<input value={b.online || ''} onChange={(e) => setB('online', e.target.value)} /></label>
+              <label className="field">Store-only line (used instead of the website line)<input value={b.storeOnly || ''} onChange={(e) => setB('storeOnly', e.target.value)} /></label>
+              <label className="field">WhatsApp and stores<textarea value={b.contact || ''} style={{ minHeight: 90 }} onChange={(e) => setB('contact', e.target.value)} /></label>
+              <label className="field">Sign-off line<input value={b.tagline || ''} onChange={(e) => setB('tagline', e.target.value)} /></label>
+              <label className="field">Hashtags on every post<input value={b.baseTags || ''} onChange={(e) => setB('baseTags', e.target.value)} /></label>
+            </>
+          })()}
+          <label className="field">Also always mention (optional)<input value={social.captionAlways || ''} onChange={(e) => setSocial({ ...social, captionAlways: e.target.value })} /></label>
           <label className="field">Never say (comma separated)<input value={social.captionNever.join(', ')} onChange={(e) => setSocial({ ...social, captionNever: list(e.target.value) })} /></label>
         </section>
         <section className="card">

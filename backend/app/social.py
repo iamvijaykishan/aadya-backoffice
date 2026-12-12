@@ -259,7 +259,8 @@ def due_at(r):
 # ---------- publishing ----------
 
 def caption_text(r):
-    return (r.get("caption") or "").strip()
+    from . import captions, config
+    return captions.strip_expired_offer((r.get("caption") or "").strip(), config.get("social"))
 
 
 def begin_publish(r):

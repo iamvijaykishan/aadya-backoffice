@@ -433,7 +433,7 @@ def _confirm(rid):
 @route("PATCH", "/api/reels/{rid}")
 def reel_patch(ev, rid, **_):
     r = social.get_reel(rid)
-    allowed = {"title", "code", "link", "price", "notes", "caption", "firstComment", "hashtagGroup", "platforms",
+    allowed = {"title", "code", "link", "price", "notes", "caption", "firstComment", "hashtagGroup", "platforms", "sizes", "shades", "storeOnly",
                "collaborators", "locationId", "coverOffsetMs", "ytTitle"}
     for k, v in body_of(ev).items():
         if k in allowed:
@@ -441,19 +441,50 @@ def reel_patch(ev, rid, **_):
     return social.save_reel(r)
 
 
+CAPTION_FIELDS = ("title", "price", "link", "code", "hashtagGroup", "notes", "sizes", "shades", "storeOnly")
+
+
 @route("POST", "/api/reels/{rid}/caption")
 def reel_caption(ev, rid, **_):
+    """Build the caption from the details. ai=true asks Claude Haiku for the hook/description/bullets once
+    and keeps them on the reel, so later edits to price or sizes rebuild for free."""
     r = social.get_reel(rid)
     d = body_of(ev)
     s = config.get("social")
-    for k in ("title", "price", "link", "code", "hashtagGroup", "notes"):
+    for k in CAPTION_FIELDS:
         if k in d:
             r[k] = d[k]
+    used_ai = False
+    if d.get("ai") == "auto":
+        d["ai"] = captions.ai_available() and not r.get("aiParts")
     if d.get("ai"):
-        text = captions.ai_caption(r, s, d.get("language", "English"), d.get("tone", "warm"))
-    else:
-        text = captions.template_caption(r, s)
-    return {"caption": text}
+        r["aiParts"] = captions.ai_parts(r, s, r.get("product"), d.get("language", "English"))
+        saved = social.get_reel(rid)
+        saved["aiParts"] = r["aiParts"]
+        social.save_reel(saved)
+        used_ai = True
+    text = captions.template_caption(r, s)
+    return {"caption": text, "ai": used_ai, "aiReady": captions.ai_available(), "hasAi": bool(r.get("aiParts")),
+            "banned": captions.banned_words(text, s), "offerActive": captions.offer_active(s)}
+
+
+@route("POST", "/api/reels/{rid}/product")
+def reel_product(ev, rid, **_):
+    """Fill the details from a goaadya.com product link (optional: store-only items have none)."""
+    r = social.get_reel(rid)
+    link = (body_of(ev).get("link") or "").strip()
+    if not link:
+        raise HttpError(400, "Paste a goaadya.com product link")
+    p = captions.fetch_product(link)
+    r["product"] = p
+    r["link"] = p["url"]
+    r["storeOnly"] = False
+    auto_title = re.search(r"reel\s*\d+$", r.get("title") or "", re.I) or not (r.get("title") or "").strip()
+    for k in ("title", "price", "code", "sizes", "shades"):
+        if p.get(k) and (not str(r.get(k) or "").strip() or (k == "title" and auto_title)):
+            r[k] = p[k]
+    r.pop("aiParts", None)
+    return social.save_reel(r)
 
 
 @route("POST", "/api/reels/{rid}/approve")

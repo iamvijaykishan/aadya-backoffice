@@ -324,3 +324,40 @@ class FakeS3:
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class CaptionTests(unittest.TestCase):
+    def social(self, until="2027-01-07"):
+        s = json.loads(json.dumps(defaults.SOCIAL))
+        s["captionBlocks"]["offerUntil"] = until
+        return s
+
+    def test_full_caption_and_offer_expiry(self):
+        from app import captions
+        reel = {"title": "Banarasi Silk Stripe Blouse", "price": "1299", "sizes": "32–38", "shades": "9",
+                "aiParts": {"hook": "✨ 9 Gorgeous Shades ✨", "description": "Elevate your saree look ❤️",
+                            "bullets": ["Ready to wear"], "hashtags": ["#BanarasiSilkBlouse"]}}
+        c = captions.template_caption(reel, self.social(), on_date="2026-12-20")
+        for bit in ("✨ 9 Gorgeous Shades ✨", "🌸 Available in 9 beautiful shades", "🌸 Sizes: 32–38", "🌸 Price: ₹1299",
+                    "15% OFF", "Shop online: www.goaadya.com", "+91 8891697205", "Ponnurunni, Vyttila",
+                    "Made to Fit", "#AADYA", "#BanarasiSilkBlouse"):
+            self.assertIn(bit, c)
+        late = captions.template_caption(reel, self.social(), on_date="2027-01-08")
+        self.assertNotIn("15% OFF", late)
+        self.assertNotIn("15% OFF", captions.strip_expired_offer(c, self.social("2026-12-01")))
+        self.assertIn("15% OFF", captions.strip_expired_offer(c, self.social()))
+        store = captions.template_caption({**reel, "storeOnly": True}, self.social(), on_date="2026-12-20")
+        self.assertIn("in-store only", store)
+        self.assertNotIn("Shop online", store)
+        self.assertEqual(captions.banned_words("the cheapest blouse", self.social()), ["cheapest"])
+
+    def test_fetch_product(self):
+        from app import captions
+        prod = {"product": {"title": "Kaajal Ajrak Blouse", "body_html": "<p>Soft cotton.</p><p>Fits well</p>", "product_type": "Blouse",
+                            "options": [{"name": "Size", "values": ["32", "34", "36", "38"]}, {"name": "Color", "values": ["Red", "Blue"]}],
+                            "variants": [{"price": "1299.00", "sku": "KAJ-1"}, {"price": "1399.00", "sku": "KAJ-2"}]}}
+        with mock.patch.object(captions, "request", return_value=prod):
+            p = captions.fetch_product("https://goaadya.com/products/kaajal-ajrak?variant=1")
+        self.assertEqual((p["title"], p["price"], p["code"], p["sizes"], p["shades"]), ("Kaajal Ajrak Blouse", "1299", "KAJ-1", "32–38", "2"))
+        with self.assertRaises(Exception):
+            captions.fetch_product("https://evil.com/products/x")

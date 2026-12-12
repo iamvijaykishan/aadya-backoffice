@@ -120,6 +120,8 @@ export function UploadModal({ onClose, onDone, endpoint = '/reels/upload-url', c
 }
 
 
+const CAP_FIELDS = ['title', 'price', 'link', 'code', 'hashtagGroup', 'notes', 'sizes', 'shades', 'storeOnly']
+
 export function ReviewMode({ reels, startId, onClose, onChanged }) {
   const cfg = useApi('/config')
   const groups = cfg.data?.social?.hashtagGroups || []
@@ -135,21 +137,41 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
   const [busy, setBusy] = useState(false)
   const vid = useRef(null)
   const [capTouched, setCapTouched] = useState(false)
-  // keep the caption in step with the product details until it is edited by hand
-  useEffect(() => {
-    if (capTouched || !id) return
-    const t = setTimeout(async () => {
-      try {
-        const d = await api(`/reels/${id}/caption`, { method: 'POST', body: { title: form.title, price: form.price, link: form.link, code: form.code, hashtagGroup: form.hashtagGroup } })
-        setForm((f) => ({ ...f, caption: d.caption }))
-      } catch (e) { /* keep what we have */ }
-    }, 400)
-    return () => clearTimeout(t)
-  }, [id, form.title, form.price, form.link, form.code, form.hashtagGroup, capTouched])
+  const [capInfo, setCapInfo] = useState(null)
+  const [aiBusy, setAiBusy] = useState(false)
   const byId = Object.fromEntries(reels.map((r) => [r.id, r]))
   const id = ids[idx]
   const r = byId[id] || {}
   const left = ids.filter((x) => !done[x]).length
+  const capBody = () => Object.fromEntries(CAP_FIELDS.map((k) => [k, form[k]]))
+  // keep the caption in step with the product details until it is edited by hand (no AI cost here)
+  useEffect(() => {
+    if (capTouched || !id) return
+    const t = setTimeout(async () => {
+      try {
+        const d = await api(`/reels/${id}/caption`, { method: 'POST', body: capBody() })
+        setForm((f) => ({ ...f, caption: d.caption })); setCapInfo(d)
+      } catch (e) { /* keep what we have */ }
+    }, 400)
+    return () => clearTimeout(t)
+  }, [id, capTouched, ...CAP_FIELDS.map((k) => form[k])])
+  const writeAi = async () => {
+    setAiBusy(true); setMsg('')
+    try {
+      const d = await api(`/reels/${id}/caption`, { method: 'POST', body: { ...capBody(), ai: true } })
+      setCapTouched(false); setForm((f) => ({ ...f, caption: d.caption })); setCapInfo(d)
+    } catch (e) { setMsg(e.message) }
+    setAiBusy(false)
+  }
+  const fetchProduct = async () => {
+    if (!(form.link || '').trim()) return
+    setMsg('')
+    try {
+      const n = await api(`/reels/${id}/product`, { method: 'POST', body: { link: form.link } })
+      setForm((f) => ({ ...f, title: n.title || f.title, price: n.price || f.price, code: n.code || f.code, sizes: n.sizes || f.sizes, shades: n.shades || f.shades, link: n.link, storeOnly: false }))
+      setCapTouched(false)
+    } catch (e) { setMsg(e.message) }
+  }
 
   const loadUrl = async (rid) => {
     if (!rid || urls[rid]) return
@@ -157,7 +179,9 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
   }
   useEffect(() => {
     loadUrl(id); loadUrl(ids[idx + 1])
-    const f0 = { title: r.title || '', code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '' }
+    const f0 = { title: r.title || '', code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '',
+      notes: r.notes || '', sizes: r.sizes || '', shades: r.shades || '', storeOnly: !!r.storeOnly }
+    setCapInfo(null)
     setForm(f0)
     setCapTouched(!!r.caption)
     setRejectOpen(false); setReasons([]); setNote(''); setMsg('')
@@ -222,14 +246,22 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
           {done[id] && <span className={'badge ' + (done[id] === 'approve' ? 'teal' : 'warn')}>{done[id] === 'approve' ? 'Approved' : done[id] === 'posted' ? 'Filed as already posted' : 'Sent to editor'}</span>}
           {r.tooBig && <span className="badge danger">Over 300 MB: Instagram will refuse it</span>}
           {f('title', 'Product name', 'Kaajal Ajrak StretchFit blouse')}
-          <div className="row" style={{ gap: 8 }}>{f('code', 'Product code', 'AB-1042')}{f('price', 'Price (₹)', '1299')}</div>
-          {f('link', 'Website link', 'https://goaadya.com/products/…')}
+          <label className="check"><input type="checkbox" checked={!!form.storeOnly} onChange={(e) => setForm({ ...form, storeOnly: e.target.checked, link: e.target.checked ? '' : form.link })} />Store only (not on the website)</label>
+          {!form.storeOnly && <label className="field">Website link (optional, fills the details)<span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+            <input value={form.link || ''} placeholder="https://goaadya.com/products/…" onChange={(e) => setForm({ ...form, link: e.target.value })} onBlur={fetchProduct} />
+            <button type="button" className="sm" onClick={fetchProduct}>Fetch</button></span></label>}
+          <div className="row" style={{ gap: 8 }}>{f('price', 'Price (₹)', '1299')}{f('code', 'Product code', 'AB-1042')}</div>
+          <div className="row" style={{ gap: 8 }}>{f('sizes', 'Sizes', '32–38')}{f('shades', 'No. of shades', '9')}</div>
+          {f('notes', 'About it (fabric, fit, occasion)', 'Banarasi silk stripe, front buttons, for weddings')}
           <label className="field">Hashtags<select value={form.hashtagGroup || ''} onChange={(e) => setForm({ ...form, hashtagGroup: e.target.value })}>
             <option value="">None</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}</select></label>
           <label className="field">
-            <span className="row between">Caption (what gets posted){capTouched && <button type="button" className="linkish small" onClick={() => setCapTouched(false)}>Rebuild from details</button>}</span>
+            <span className="row between">Caption (what gets posted)<span className="row" style={{ gap: 10 }}>
+              {capTouched && <button type="button" className="linkish small" onClick={() => setCapTouched(false)}>Rebuild from details</button>}
+              <button type="button" className="sm" disabled={aiBusy || !form.title} onClick={writeAi}>{aiBusy ? 'Writing…' : '✨ Write with AI'}</button></span></span>
             <textarea value={form.caption || ''} style={{ minHeight: 130 }} onChange={(e) => { setCapTouched(true); setForm({ ...form, caption: e.target.value }) }} />
-            <span className="small muted">{(form.caption || '').length} / 2,200 · fills in from the details above until you edit it</span>
+            <span className="small muted">{(form.caption || '').length} / 2,200 · fills in from the details above until you edit it{capInfo && !capInfo.offerActive ? ' · offer has ended, so it is left out' : ''}</span>
+            {capInfo?.banned?.length > 0 && <span className="small" style={{ color: 'var(--danger)' }}>Remove: {capInfo.banned.join(', ')}</span>}
           </label>
           {!rejectOpen ? (
             <div className="row">
