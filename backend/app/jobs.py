@@ -21,6 +21,17 @@ def _grid():
     return social.best_times(ins, followers, int(s.get("tzShiftMinutes", 810)))[0]
 
 
+def check_inbox(app, s, notify_owner=False):
+    """Turn new files in 1-inbox/ into reels in 2-review/."""
+    added = social.ingest_inbox(s["defaults"])
+    if added and notify_owner:
+        names = ", ".join(r["title"] for r in added[:3]) + (f" and {len(added) - 3} more" if len(added) > 3 else "")
+        social.notify(app, "alert", {"message": f"{len(added)} new reel(s) to review: {names}"})
+    if added:
+        social.replan(s, _grid())
+    return added
+
+
 def tick(event=None, context=None):
     if not db.acquire_lock("tick", 590):
         return {"skipped": "another run is in progress"}
@@ -35,11 +46,13 @@ def _tick():
     app, s = config.get("app"), config.get("social")
     started, advanced = [], []
 
-    # New edits dropped into 1-inbox/ become reels waiting in 2-review/.
-    added = social.ingest_inbox(s["defaults"])
-    if added:
-        names = ", ".join(r["title"] for r in added[:3]) + (f" and {len(added) - 3} more" if len(added) > 3 else "")
-        social.notify(app, "alert", {"message": f"{len(added)} new reel(s) to review: {names}"})
+    # Inbox check: once a day at the set hour (default 9 AM); the app also has a "Check inbox now" button.
+    added = []
+    today = now.date().isoformat()
+    state = db.get("CONFIG", "inboxcheck") or {}
+    if now.hour >= int(s.get("inboxCheckHour", 9)) and state.get("day") != today:
+        db.put("CONFIG", "inboxcheck", {"day": today, "at": iso(now)})
+        added = check_inbox(app, s, notify_owner=True)
     reels = social.list_reels()
 
     # Lock today's autopilot slots at the lock hour so the time stops moving.

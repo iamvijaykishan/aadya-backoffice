@@ -260,6 +260,11 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(keys, ["2-review/2026-11-21-reel-01-v1.mp4", "2-review/big-v1.mp4"])
             self.assertTrue(next(r for r in added if r["slug"] == "big")["tooBig"])
             self.assertEqual(soc.ingest_inbox({}), [])  # nothing new the second time
+            fake.objects["1-inbox/new-one.mp4"] = 10
+            st, b = self.call("GET", "/api/reels/inbox-status")
+            self.assertEqual(b["waiting"], 1)
+            st, b = self.call("POST", "/api/reels/check-inbox")
+            self.assertEqual((st, b["added"]), (200, 1))
             self.assertIn("1-inbox/2026-11-21/notes.txt", fake.objects)
 
 

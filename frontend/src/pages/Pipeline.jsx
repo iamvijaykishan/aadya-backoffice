@@ -9,13 +9,30 @@ export function SocialTabs() {
   return <Tabs items={[['/social', t('pipeline')], ['/social/calendar', t('socialCalendar')], ['/social/queue', t('queue')], ['/social/library', t('library')], ['/social/settings', t('settings')]]} />
 }
 
-export function SocialHead({ sub, onUpload }) {
+export function SocialHead({ sub, onUpload, extra }) {
   const { t } = useT()
   return (
     <div className="head">
       <div><h1>Social Media Publisher</h1>{sub && <div className="sub">{sub}</div>}</div>
-      {onUpload && <button className="primary" onClick={onUpload}>{t('upload')}</button>}
+      <div className="row">{extra}{onUpload && <button className="primary" onClick={onUpload}>{t('upload')}</button>}</div>
     </div>
+  )
+}
+
+function InboxCheck({ onAdded }) {
+  const st = useApi('/reels/inbox-status')
+  const [run, busy] = useAction()
+  const check = () => run(async () => {
+    const r = await api('/reels/check-inbox', { method: 'POST' })
+    st.reload(); onAdded()
+    return r
+  }).then((r) => r && r.added === 0 && st.reload())
+  const d = st.data
+  return (
+    <span className="row small muted">
+      {d && <span>{d.waiting ? <strong style={{ color: 'var(--brand)' }}>{d.waiting} new in inbox · </strong> : null}Checked {d.lastCheck ? fmtTime(d.lastCheck) : 'not yet'} · daily at {d.hour}:00</span>}
+      <button disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check inbox now'}</button>
+    </span>
   )
 }
 
@@ -102,7 +119,7 @@ export default function Pipeline() {
   const published = by(['published', 'publishing', 'failed']).sort((a, b) => (b.publishedAt || b.updatedAt || '').localeCompare(a.publishedAt || a.updatedAt || '')).slice(0, 12)
   return (
     <>
-      <SocialHead sub={`${by(['review']).length} to review · ${stack.length} approved · ${by(['rejected']).length} with editor`} onUpload={() => setUpload(true)} />
+      <SocialHead sub={`${by(['review']).length} to review · ${stack.length} approved · ${by(['rejected']).length} with editor`} onUpload={() => setUpload(true)} extra={<InboxCheck onAdded={reels.reload} />} />
       <SocialTabs />
       {!reels.data ? <Loading error={reels.error} /> : (
         <div className="kanban">

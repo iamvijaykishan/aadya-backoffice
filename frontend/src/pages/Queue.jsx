@@ -61,6 +61,7 @@ export default function Queue() {
             <div className="row">{WD.map((d, i) => (
               <label key={d} className="check"><input type="checkbox" checked={s.autopilotDays.includes(d)} onChange={(e) => setS({ ...s, autopilotDays: e.target.checked ? [...s.autopilotDays, d] : s.autopilotDays.filter((x) => x !== d) })} />{DAYS[i]}</label>
             ))}</div>
+            <label className="field">Check the inbox folder daily at<select value={s.inboxCheckHour ?? 9} onChange={(e) => setS({ ...s, inboxCheckHour: Number(e.target.value) })}>{[7, 8, 9, 10, 11, 12, 14, 16, 18].map((h) => <option key={h} value={h}>{hl(h)}</option>)}</select></label>
             <label className="field">Warn on WhatsApp when the stack has fewer than (days)<input type="number" min="1" max="30" value={s.lowStackDays} onChange={(e) => setS({ ...s, lowStackDays: Number(e.target.value) })} /></label>
             <button className="primary" disabled={busy} onClick={save}>Save</button>
             <p className="small muted" style={{ margin: 0 }}>Fixed-time reels never move. Autopilot times can shift as new data arrives until they lock on the day.</p>

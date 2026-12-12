@@ -393,6 +393,23 @@ def _new_upload(rid, d, source):
     return {"id": rid, "key": key, "url": social.upload_url(key, d.get("contentType") or "video/mp4")}
 
 
+@route("POST", "/api/reels/check-inbox")
+def check_inbox_now(ev, **_):
+    from . import jobs
+    added = jobs.check_inbox(config.get("app"), config.get("social"))
+    db.put("CONFIG", "inboxcheck", {"day": today_ist().isoformat(), "at": iso(now_ist()), "manual": True})
+    return {"added": len(added), "titles": [r["title"] for r in added]}
+
+
+@route("GET", "/api/reels/inbox-status")
+def inbox_status(ev, **_):
+    st = db.get("CONFIG", "inboxcheck") or {}
+    waiting = [k for k, _ in social.list_keys(social.FOLDERS["inbox"]) if k.lower().endswith(social.VIDEO_EXT)]
+    known = {r.get("videoKey") for r in social.list_reels()}
+    return {"lastCheck": st.get("at"), "waiting": len([k for k in waiting if k not in known]),
+            "hour": int(config.get("social").get("inboxCheckHour", 9))}
+
+
 @route("POST", "/api/reels/{rid}/confirm")
 def reel_confirm(ev, rid, **_):
     return _confirm(rid)

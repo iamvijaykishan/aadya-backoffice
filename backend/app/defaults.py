@@ -65,6 +65,7 @@ SOCIAL = {
     "captionAlways": "Shop at goaadya.com or visit AADYA, Tripunithura",
     "editorLinkDays": 30,
     "youtubePrivacy": "public",
+    "inboxCheckHour": 9,
 }
 
 APP = {
