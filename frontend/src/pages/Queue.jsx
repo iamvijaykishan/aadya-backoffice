@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, DAYS } from '../api.js'
+import { api, DAYS, fmtTime } from '../api.js'
 import { Loading, useAction, useApi } from '../ui.jsx'
 import { SocialHead, SocialTabs } from './Pipeline.jsx'
 
@@ -68,6 +68,33 @@ export default function Queue() {
           </>}
         </section>
       </div>
+      <GridPreview />
     </>
+  )
+}
+
+function GridPreview() {
+  const g = useApi('/grid-preview')
+  const d = g.data
+  return (
+    <section className="card" style={{ marginTop: 16 }}>
+      <div className="row between"><h2>Grid preview</h2><span className="small muted">How your profile will look once the approved reels go out</span></div>
+      {!d ? <Loading error={g.error} /> : (
+        <>
+          <div className="gridprev">
+            {d.upcoming.map((u) => (
+              <a key={u.id} href={'/social/reel/' + u.id} title={u.title}>
+                <video src={u.video + '#t=1'} preload="metadata" muted playsInline />
+                <span className="tag">{u.at ? fmtTime(u.at) : 'Next'}</span>
+              </a>
+            ))}
+            {d.posts.map((p) => (
+              <a key={p.id} href={p.permalink} target="_blank" rel="noreferrer">{p.thumb ? <img src={p.thumb} alt="" loading="lazy" /> : null}</a>
+            ))}
+          </div>
+          <p className="small muted">{d.upcoming.length} upcoming (green tags, newest first) above your latest {d.posts.length} Instagram posts.{d.error ? ' Couldn\'t refresh posts from Instagram just now.' : ''}</p>
+        </>
+      )}
+    </section>
   )
 }

@@ -446,6 +446,9 @@ def reel_caption(ev, rid, **_):
     r = social.get_reel(rid)
     d = body_of(ev)
     s = config.get("social")
+    for k in ("title", "price", "link", "code", "hashtagGroup", "notes"):
+        if k in d:
+            r[k] = d[k]
     if d.get("ai"):
         text = captions.ai_caption(r, s, d.get("language", "English"), d.get("tone", "warm"))
     else:
@@ -619,6 +622,48 @@ def calendar(ev, **_):
                         "at": when, "locked": bool(r.get("lockedAt")), "pct": r.get("slotPct"),
                         "platforms": r.get("platforms"), "permalink": r.get("permalink"), "stats": r.get("stats")})
     return sorted(out, key=lambda x: x["at"])
+
+
+def _fresh(name, minutes):
+    c = db.get("CONFIG", name)
+    if c and (c.get("checkedAt") or "") > iso(now_ist() - dt.timedelta(minutes=minutes)):
+        return c
+    return None
+
+
+@route("GET", "/api/igstats")
+def igstats(ev, **_):
+    """Follower count for the header. Refreshed from Instagram at most once an hour (free Graph API call)."""
+    c = _fresh("igstats", 60)
+    if c:
+        return db.strip(c)
+    old = db.strip(db.get("CONFIG", "igstats") or {})
+    try:
+        a = meta.account(config.get("app")["meta"]["igUserId"])
+        rec = {**old, **{k: v for k, v in a.items() if v is not None}, "checkedAt": iso(now_ist())}
+        db.put("CONFIG", "igstats", rec)
+        return db.strip(rec)
+    except Exception as e:
+        return {**old, "error": str(e)[:200]}
+
+
+@route("GET", "/api/grid-preview")
+def grid_preview(ev, **_):
+    """Instagram profile grid: upcoming approved reels (newest first) on top of the latest real posts."""
+    c = _fresh("igrecent", 60)
+    posts, err = (c or {}).get("items"), None
+    if posts is None:
+        try:
+            posts = meta.recent_media(config.get("app")["meta"]["igUserId"], 12)
+            db.put("CONFIG", "igrecent", {"items": posts, "checkedAt": iso(now_ist())})
+        except Exception as e:
+            posts, err = ((db.get("CONFIG", "igrecent") or {}).get("items") or []), str(e)[:200]
+    upcoming = []
+    for r in social.stack():
+        upcoming.append({"id": r["id"], "title": r.get("title"), "at": r.get("fixedAt") if r.get("mode") == "fixed" else r.get("slotAt"),
+                         "video": social.download_url(r["videoKey"], 3600)})
+    upcoming.sort(key=lambda x: x["at"] or "9999")
+    return {"upcoming": list(reversed(upcoming)), "posts": posts, "error": err}
 
 
 @route("GET", "/api/insights")

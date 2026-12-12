@@ -276,6 +276,23 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((st, b["added"]), (200, 1))
             self.assertIn("1-inbox/2026-11-21/notes.txt", fake.objects)
 
+    def test_igstats_and_grid(self):
+        from app import meta, social as soc
+        with mock.patch.object(meta, "account", return_value={"username": "gotoaadya", "followers": 29130, "posts": 900, "picture": None}) as acc, \
+             mock.patch.object(meta, "recent_media", return_value=[{"id": "1", "thumb": "https://t", "permalink": "p", "at": "x", "type": "REELS"}]), \
+             mock.patch.object(soc, "s3", return_value=FakeS3()):
+            st, b = self.call("GET", "/api/igstats")
+            self.assertEqual((st, b["followers"]), (200, 29130))
+            st, b = self.call("GET", "/api/igstats")
+            self.assertEqual(acc.call_count, 1)  # cached for an hour
+            st, g = self.call("GET", "/api/grid-preview")
+            self.assertEqual((len(g["posts"]), g["upcoming"]), (1, []))
+        from app import captions
+        with mock.patch.object(soc, "s3", return_value=FakeS3({"1-inbox/x.mp4": 10})):
+            r = soc.ingest_inbox({})[0]
+            st, c = self.call("POST", f"/api/reels/{r['id']}/caption", {"title": "Kaajal blouse", "price": "999"})
+            self.assertIn("₹999", c["caption"])
+
     def test_mark_posted(self):
         from app import social as soc
         fake = FakeS3({"1-inbox/old-reel.mp4": 5000})

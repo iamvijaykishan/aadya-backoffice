@@ -40,6 +40,22 @@ def health(ig_user_id):
             "quotaUsed": lim.get("quota_usage"), "quotaTotal": (lim.get("config") or {}).get("quota_total")}
 
 
+def account(ig_user_id):
+    ig = get(ig_user_id, fields="username,followers_count,media_count,profile_picture_url")
+    return {"username": ig.get("username"), "followers": ig.get("followers_count"), "posts": ig.get("media_count"),
+            "picture": ig.get("profile_picture_url")}
+
+
+def recent_media(ig_user_id, n=12):
+    d = get(f"{ig_user_id}/media", fields="id,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp", limit=n)
+    out = []
+    for m in d.get("data", []):
+        thumb = m.get("thumbnail_url") or (m.get("media_url") if m.get("media_type") != "VIDEO" else None)
+        out.append({"id": m["id"], "thumb": thumb, "permalink": m.get("permalink"), "at": m.get("timestamp"),
+                    "type": m.get("media_product_type") or m.get("media_type")})
+    return out
+
+
 def create_reel_container(ig_user_id, video_url, caption, share_to_feed=True, cover_url=None,
                           thumb_offset_ms=None, collaborators=None, location_id=None):
     data = {"media_type": "REELS", "video_url": video_url, "caption": caption,

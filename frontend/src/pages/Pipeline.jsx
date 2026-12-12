@@ -9,12 +9,41 @@ export function SocialTabs() {
   return <Tabs items={[['/social', t('pipeline')], ['/social/calendar', t('socialCalendar')], ['/social/queue', t('queue')], ['/social/library', t('library')], ['/social/settings', t('settings')]]} />
 }
 
+export function Followers() {
+  const st = useApi('/igstats')
+  const d = st.data
+  if (!d || d.followers == null) return null
+  return (
+    <a className="followers" href={'https://instagram.com/' + (d.username || 'gotoaadya')} target="_blank" rel="noreferrer" title={d.checkedAt ? 'Updated ' + fmtTime(d.checkedAt) : ''}>
+      <strong className="num">{Number(d.followers).toLocaleString('en-IN')}</strong> followers <span className="muted">· @{d.username || 'gotoaadya'}</span>
+    </a>
+  )
+}
+
+export function PhonePreview({ src, caption, firstComment, vidRef, autoPlay }) {
+  const [more, setMore] = useState(false)
+  const lines = (caption || '').split('\n')
+  const short = lines.slice(0, 2).join(' ').slice(0, 125)
+  const cut = !more && ((caption || '').length > short.length)
+  return (
+    <div className="phone" aria-label="Instagram preview">
+      <div className="phone-head"><span className="phone-av">A</span><strong>gotoaadya</strong></div>
+      <div className="phone-video">{src ? <video ref={vidRef} key={src} src={src} controls autoPlay={autoPlay} playsInline preload="auto" /> : <div className="small" style={{ color: '#aaa' }}>Loading video…</div>}</div>
+      <div className="phone-cap">
+        <strong>gotoaadya</strong>{' '}
+        {cut ? <>{short}… <button className="linkish" onClick={() => setMore(true)}>more</button></> : <span style={{ whiteSpace: 'pre-wrap' }}>{caption || <em className="muted">No caption yet</em>}</span>}
+        {firstComment && <div className="phone-cmt"><strong>gotoaadya</strong> {firstComment}</div>}
+      </div>
+    </div>
+  )
+}
+
 export function SocialHead({ sub, onUpload, extra }) {
   const { t } = useT()
   return (
     <div className="head">
       <div><h1>Social Media Publisher</h1>{sub && <div className="sub">{sub}</div>}</div>
-      <div className="row">{extra}{onUpload && <button className="primary" onClick={onUpload}>{t('upload')}</button>}</div>
+      <div className="row"><Followers />{extra}{onUpload && <button className="primary" onClick={onUpload}>{t('upload')}</button>}</div>
     </div>
   )
 }
@@ -92,6 +121,8 @@ export function UploadModal({ onClose, onDone, endpoint = '/reels/upload-url', c
 
 
 export function ReviewMode({ reels, startId, onClose, onChanged }) {
+  const cfg = useApi('/config')
+  const groups = cfg.data?.social?.hashtagGroups || []
   const [ids] = useState(() => reels.map((r) => r.id))
   const [idx, setIdx] = useState(() => Math.max(0, reels.findIndex((r) => r.id === startId)))
   const [done, setDone] = useState({})
@@ -103,6 +134,18 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const vid = useRef(null)
+  const [capTouched, setCapTouched] = useState(false)
+  // keep the caption in step with the product details until it is edited by hand
+  useEffect(() => {
+    if (capTouched || !id) return
+    const t = setTimeout(async () => {
+      try {
+        const d = await api(`/reels/${id}/caption`, { method: 'POST', body: { title: form.title, price: form.price, link: form.link, code: form.code, hashtagGroup: form.hashtagGroup } })
+        setForm((f) => ({ ...f, caption: d.caption }))
+      } catch (e) { /* keep what we have */ }
+    }, 400)
+    return () => clearTimeout(t)
+  }, [id, form.title, form.price, form.link, form.code, form.hashtagGroup, capTouched])
   const byId = Object.fromEntries(reels.map((r) => [r.id, r]))
   const id = ids[idx]
   const r = byId[id] || {}
@@ -114,7 +157,9 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
   }
   useEffect(() => {
     loadUrl(id); loadUrl(ids[idx + 1])
-    setForm({ title: r.title || '', code: r.code || '', price: r.price || '', link: r.link || '' })
+    const f0 = { title: r.title || '', code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '' }
+    setForm(f0)
+    setCapTouched(!!r.caption)
     setRejectOpen(false); setReasons([]); setNote(''); setMsg('')
   }, [id])
 
@@ -170,8 +215,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
       </div>
       <div className="rm-body">
         <div className="rm-video">
-          {urls[id] ? <video ref={vid} key={id} src={urls[id]} controls autoPlay playsInline preload="auto" />
-            : <div className="small muted">Loading video…</div>}
+          <PhonePreview src={urls[id]} caption={form.caption} vidRef={vid} autoPlay />
         </div>
         <div className="rm-side">
           <div className="row between"><h2 style={{ margin: 0, fontSize: 18 }}>{r.title}</h2><span className="badge">v{r.version || 1}</span></div>
@@ -180,6 +224,13 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
           {f('title', 'Product name', 'Kaajal Ajrak StretchFit blouse')}
           <div className="row" style={{ gap: 8 }}>{f('code', 'Product code', 'AB-1042')}{f('price', 'Price (₹)', '1299')}</div>
           {f('link', 'Website link', 'https://goaadya.com/products/…')}
+          <label className="field">Hashtags<select value={form.hashtagGroup || ''} onChange={(e) => setForm({ ...form, hashtagGroup: e.target.value })}>
+            <option value="">None</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}</select></label>
+          <label className="field">
+            <span className="row between">Caption (what gets posted){capTouched && <button type="button" className="linkish small" onClick={() => setCapTouched(false)}>Rebuild from details</button>}</span>
+            <textarea value={form.caption || ''} style={{ minHeight: 130 }} onChange={(e) => { setCapTouched(true); setForm({ ...form, caption: e.target.value }) }} />
+            <span className="small muted">{(form.caption || '').length} / 2,200 · fills in from the details above until you edit it</span>
+          </label>
           {!rejectOpen ? (
             <div className="row">
               <button className="primary" disabled={busy || !!done[id]} onClick={() => act('approve')}>✓ Approve (A)</button>
