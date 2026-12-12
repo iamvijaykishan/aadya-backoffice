@@ -446,25 +446,20 @@ CAPTION_FIELDS = ("title", "price", "link", "code", "hashtagGroup", "notes", "si
 
 @route("POST", "/api/reels/{rid}/caption")
 def reel_caption(ev, rid, **_):
-    """Build the caption from the details. ai=true asks Claude Haiku for the hook/description/bullets once
-    and keeps them on the reel, so later edits to price or sizes rebuild for free."""
+    """Build the caption. Without ai: the free fixed format from the details. With ai: Claude Haiku writes the
+    whole caption in the style of the example captions in Settings (about ₹0.20), then required facts are checked."""
     r = social.get_reel(rid)
     d = body_of(ev)
     s = config.get("social")
     for k in CAPTION_FIELDS:
         if k in d:
             r[k] = d[k]
-    used_ai = False
-    if d.get("ai") == "auto":
-        d["ai"] = captions.ai_available() and not r.get("aiParts")
+    added = []
     if d.get("ai"):
-        r["aiParts"] = captions.ai_parts(r, s, r.get("product"), d.get("language", "English"))
-        saved = social.get_reel(rid)
-        saved["aiParts"] = r["aiParts"]
-        social.save_reel(saved)
-        used_ai = True
-    text = captions.template_caption(r, s)
-    return {"caption": text, "ai": used_ai, "aiReady": captions.ai_available(), "hasAi": bool(r.get("aiParts")),
+        text, added = captions.ai_caption(r, s, r.get("product"), d.get("language", "English"))
+    else:
+        text = captions.template_caption(r, s)
+    return {"caption": text, "ai": bool(d.get("ai")), "added": added, "aiReady": captions.ai_available(),
             "banned": captions.banned_words(text, s), "offerActive": captions.offer_active(s)}
 
 

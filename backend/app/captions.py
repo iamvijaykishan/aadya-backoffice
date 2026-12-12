@@ -133,14 +133,76 @@ def template_caption(reel, social, on_date=None):
     return "\n\n".join(p for p in parts if p).strip()
 
 
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+
+def _ordinal(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def offer_tokens(social):
+    """Words that mark a line as part of the offer (the % figure and the end date in common spellings)."""
+    b = blocks(social)
+    toks = set(_re.findall(r"\d+\s*%", b.get("offer") or ""))
+    until = (b.get("offerUntil") or "").strip()
+    if until:
+        try:
+            y, m, d = (int(x) for x in until.split("-"))
+            mon = _MONTHS[m - 1]
+            for dd in (_ordinal(d), str(d)):
+                toks.update({f"{dd} {mon}", f"{dd} {mon[:3]}", f"{mon} {dd}", f"{mon[:3]} {dd}"})
+        except ValueError:
+            pass
+    return [t for t in toks if t]
+
+
 def strip_expired_offer(caption, social, on_date=None):
-    """At posting time: drop the offer paragraph if the offer has ended."""
+    """At posting time: drop every offer line if the offer has ended, however the caption words it."""
+    if offer_active(social, on_date) or not caption:
+        return caption
     b = blocks(social)
     off = (b.get("offer") or "").strip()
-    if off and off in (caption or "") and not offer_active(social, on_date):
+    if off:
         caption = caption.replace(off, "")
-        caption = _re.sub(r"\n{3,}", "\n\n", caption).strip()
-    return caption
+    toks = [t.lower() for t in offer_tokens(social)]
+    keep = [ln for ln in caption.split("\n") if not any(t in ln.lower() for t in toks) and "offer valid" not in ln.lower()]
+    return _re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+
+
+def _digits(t):
+    return _re.sub(r"\D", "", t or "")
+
+
+def ensure_required(caption, reel, social):
+    """Make sure the facts that must be in every post are there. Returns (caption, list of things added back)."""
+    b = blocks(social)
+    added = []
+    low = caption.lower()
+    phone = _re.search(r"\+?\d[\d\s]{9,}", b.get("contact") or "")
+    if phone and _digits(phone.group(0))[-10:] not in _digits(caption):
+        added.append("WhatsApp and stores")
+        caption += "\n\n" + b["contact"].strip()
+        low = caption.lower()
+    for place in ("Tripunithura", "Ponnurunni"):
+        if place.lower() in (b.get("contact") or "").lower() and place.lower() not in low and "WhatsApp and stores" not in added:
+            added.append("WhatsApp and stores")
+            caption += "\n\n" + b["contact"].strip()
+            low = caption.lower()
+    if not reel.get("storeOnly") and b.get("online") and "goaadya.com" not in low:
+        added.append("website")
+        caption += "\n" + (f"🛍️ Shop this: {reel['link']}" if reel.get("link") else b["online"])
+        low = caption.lower()
+    if offer_active(social):
+        toks = [t.lower() for t in offer_tokens(social)]
+        if toks and not any(t in low for t in toks):
+            added.append("offer")
+            caption = caption.rstrip() + "\n\n" + b["offer"].strip()
+            low = caption.lower()
+    tags = [t for t in (b.get("baseTags") or "").split() if t.lower() not in low]
+    if tags:
+        added.append("hashtags")
+        caption = caption.rstrip() + " " + " ".join(tags) if caption.rstrip().split("\n")[-1].startswith("#") else caption.rstrip() + "\n\n" + " ".join(tags)
+    return caption.strip(), added
 
 
 def banned_words(caption, social):
@@ -150,6 +212,52 @@ def banned_words(caption, social):
 
 def ai_available():
     return bool(secretstore.get("ai", "api_key") or secretstore.get("ai", "value"))
+
+
+def ai_caption(reel, social, product=None, language="English"):
+    """Claude Haiku writes the whole caption in the style of AADYA's own example captions.
+    Facts come only from the reel's fields and Settings; required lines are checked afterwards."""
+    key = secretstore.get("ai", "api_key") or secretstore.get("ai", "value")
+    if not key:
+        raise ApiError(400, "Add an Anthropic API key in AWS Secrets Manager (aadya/anthropic) to use Write with AI")
+    b = blocks(social)
+    facts = {k: reel.get(k) for k in ("title", "price", "sizes", "shades", "code") if reel.get(k)}
+    if reel.get("notes"):
+        facts["about"] = reel["notes"]
+    if product and product.get("description"):
+        facts["website description"] = product["description"][:600]
+    fixed = {
+        "offer (include it, keep the % and the end date exactly)" if offer_active(social) else "offer": (b.get("offer") if offer_active(social) else "NONE - do not mention any offer or discount"),
+        "where to buy": b.get("storeOnly") if reel.get("storeOnly") else (f"Shop this: {reel['link']}" if reel.get("link") else b.get("online")),
+        "contact and stores (keep the number and both store names exactly)": b.get("contact"),
+        "sign-off (pick one)": [t for t in (social.get("taglines") or []) if t.strip()] or [b.get("tagline")],
+        "hashtags (always include all of these, then add 1-3 that fit the product)": b.get("baseTags"),
+    }
+    groups = {g["name"]: g["tags"] for g in social.get("hashtagGroups", [])}
+    if groups.get(reel.get("hashtagGroup") or ""):
+        fixed["extra hashtags you may use"] = groups[reel["hashtagGroup"]]
+    examples = "\n\n----- EXAMPLE -----\n".join(social.get("captionExamples") or [])
+    never = ", ".join(social.get("captionNever", []))
+    prompt = (
+        "You write Instagram reel captions for AADYA, a women's ethnic wear boutique in Kochi, Kerala, known for readymade "
+        f"and StretchFit blouses. Write ONE new caption in {language} for the product below, in the same voice, length, emoji "
+        "style and structure as AADYA's example captions. Vary the opening and the order a little so it doesn't read like a "
+        "template, but keep the same kind of sections: a hook or opening line, a short description, emoji feature lines, the "
+        "offer if there is one, a short nudge to buy, where to buy, contact and stores, the sign-off, then hashtags on the last line.\n"
+        "Rules: use ONLY the facts given. Never invent fabrics, colours, sizes, prices, counts or dates. If a fact isn't given, "
+        f"leave it out. Never use these words: {never}. Under 1,500 characters. Return only the caption text.\n\n"
+        f"PRODUCT FACTS: {_json.dumps(facts, ensure_ascii=False)}\n\n"
+        f"FIXED INFORMATION: {_json.dumps(fixed, ensure_ascii=False)}\n\n"
+        f"----- EXAMPLE -----\n{examples}"
+    )
+    r = request("POST", "https://api.anthropic.com/v1/messages",
+                json_body={"model": "claude-haiku-4-5", "max_tokens": 900,
+                           "messages": [{"role": "user", "content": prompt}]},
+                headers={"x-api-key": key, "anthropic-version": "2023-06-01"}, timeout=50)
+    text = "".join(x.get("text", "") for x in r.get("content", [])).strip().strip("`").strip()
+    if not text:
+        raise ApiError(502, "The AI didn't return a caption. Try again.")
+    return ensure_required(text[:2200], reel, social)
 
 
 def ai_parts(reel, social, product=None, language="English"):

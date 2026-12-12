@@ -361,3 +361,25 @@ class CaptionTests(unittest.TestCase):
         self.assertEqual((p["title"], p["price"], p["code"], p["sizes"], p["shades"]), ("Kaajal Ajrak Blouse", "1299", "KAJ-1", "32–38", "2"))
         with self.assertRaises(Exception):
             captions.fetch_product("https://evil.com/products/x")
+
+
+    def test_ai_caption_checks_and_reworded_offer_expiry(self):
+        from app import captions
+        reel = {"title": "Multicolour blouse", "sizes": "32–38", "notes": "golden detailing"}
+        ai_text = "✨ Look fabulous instantly ✨\n\n🔥 FLAT 15% OFF – YEAR-END SALE\n📅 Offer valid till 7th January 2027\n\n#AADYA #DesignerBlouse"
+        with mock.patch.object(captions.secretstore, "get", return_value="k"), \
+             mock.patch.object(captions, "request", return_value={"content": [{"text": ai_text}]}) as req:
+            text, added = captions.ai_caption(reel, self.social())
+        prompt = req.call_args.kwargs["json_body"]["messages"][0]["content"]
+        self.assertIn("Made to Move", prompt)          # learns from the examples
+        self.assertIn("golden detailing", prompt)
+        self.assertIn("8891697205", text)               # contact added back
+        self.assertIn("goaadya.com", text)
+        self.assertIn("#GoAadya", text)
+        self.assertEqual(sorted(set(added)), ["WhatsApp and stores", "hashtags", "website"])
+        gone = captions.strip_expired_offer(text, self.social(), on_date="2027-01-08")
+        self.assertNotIn("15%", gone)
+        self.assertNotIn("January 2027", gone)
+        self.assertIn("Look fabulous", gone)
+        store_text, _ = captions.ensure_required("Nice blouse 8891697205 Tripunithura Ponnurunni 15% #AADYA #GoAadya #ReadymadeBlouse", {"storeOnly": True}, self.social())
+        self.assertNotIn("goaadya.com", store_text)

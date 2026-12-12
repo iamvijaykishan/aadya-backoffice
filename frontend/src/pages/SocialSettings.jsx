@@ -122,6 +122,16 @@ export default function SocialSettings() {
               <label className="field">Hashtags on every post<input value={b.baseTags || ''} onChange={(e) => setB('baseTags', e.target.value)} /></label>
             </>
           })()}
+          <h3 style={{ marginTop: 10 }}>Caption style examples for Write with AI</h3>
+          <p className="small muted" style={{ margin: 0 }}>Paste 2–5 captions you like. The AI copies their voice and layout, but takes prices, sizes, the offer, contact and hashtags only from the reel and the fields above.</p>
+          {(social.captionExamples || []).map((ex, i) => (
+            <div key={i} className="row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+              <textarea value={ex} style={{ minHeight: 140, flex: 1 }} aria-label={'Example ' + (i + 1)} onChange={(e) => setSocial({ ...social, captionExamples: social.captionExamples.map((x, j) => (j === i ? e.target.value : x)) })} />
+              <button className="ghost sm" aria-label="Remove example" onClick={() => setSocial({ ...social, captionExamples: social.captionExamples.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          {(social.captionExamples || []).length < 5 && <div><button className="sm" onClick={() => setSocial({ ...social, captionExamples: [...(social.captionExamples || []), ''] })}>Add example</button></div>}
+          <label className="field">Sign-off lines (one per line, the AI picks one)<textarea value={(social.taglines || []).join('\n')} style={{ minHeight: 60 }} onChange={(e) => setSocial({ ...social, taglines: e.target.value.split('\n') })} /></label>
           <label className="field">Also always mention (optional)<input value={social.captionAlways || ''} onChange={(e) => setSocial({ ...social, captionAlways: e.target.value })} /></label>
           <label className="field">Never say (comma separated)<input value={social.captionNever.join(', ')} onChange={(e) => setSocial({ ...social, captionNever: list(e.target.value) })} /></label>
         </section>

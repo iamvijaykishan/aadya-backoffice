@@ -159,7 +159,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
     setAiBusy(true); setMsg('')
     try {
       const d = await api(`/reels/${id}/caption`, { method: 'POST', body: { ...capBody(), ai: true } })
-      setCapTouched(false); setForm((f) => ({ ...f, caption: d.caption })); setCapInfo(d)
+      setCapTouched(true); setForm((f) => ({ ...f, caption: d.caption })); setCapInfo(d)
     } catch (e) { setMsg(e.message) }
     setAiBusy(false)
   }
@@ -260,7 +260,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
               {capTouched && <button type="button" className="linkish small" onClick={() => setCapTouched(false)}>Rebuild from details</button>}
               <button type="button" className="sm" disabled={aiBusy || !form.title} onClick={writeAi}>{aiBusy ? 'Writing…' : '✨ Write with AI'}</button></span></span>
             <textarea value={form.caption || ''} style={{ minHeight: 130 }} onChange={(e) => { setCapTouched(true); setForm({ ...form, caption: e.target.value }) }} />
-            <span className="small muted">{(form.caption || '').length} / 2,200 · fills in from the details above until you edit it{capInfo && !capInfo.offerActive ? ' · offer has ended, so it is left out' : ''}</span>
+            <span className="small muted">{(form.caption || '').length} / 2,200 · {capTouched ? 'your edits or the AI version are kept' : 'fills in from the details above until you edit it'}{capInfo?.added?.length ? ` · added back: ${capInfo.added.join(', ')}` : ''}{capInfo && !capInfo.offerActive ? ' · offer has ended, so it is left out' : ''}</span>
             {capInfo?.banned?.length > 0 && <span className="small" style={{ color: 'var(--danger)' }}>Remove: {capInfo.banned.join(', ')}</span>}
           </label>
           {!rejectOpen ? (

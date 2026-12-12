@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { api, fmtTime } from '../api.js'
 import { useT } from '../i18n.jsx'
 import { Loading, useAction, useApi } from '../ui.jsx'
-import { RejectModal, SocialHead, SocialTabs } from './Pipeline.jsx'
+import { PhonePreview, RejectModal, SocialHead, SocialTabs } from './Pipeline.jsx'
 
 const STEP_LABEL = { ig: 'Instagram reel', story: 'Instagram story', fb: 'Facebook reel', yt: 'YouTube Shorts' }
 
@@ -15,6 +15,7 @@ export default function Compose() {
   const cfg = useApi('/config')
   const [r, setR] = useState(null)
   const [src, setSrc] = useState(null)
+  const [capInfo, setCapInfo] = useState(null)
   const [mode, setMode] = useState('auto')
   const [at, setAt] = useState('')
   const [rejecting, setRejecting] = useState(false)
@@ -30,10 +31,20 @@ export default function Compose() {
   const social = cfg.data.social
   const set = (k, v) => setR({ ...r, [k]: v })
   const setP = (k, v) => setR({ ...r, platforms: { ...(r.platforms || {}), [k]: v } })
-  const fields = ['title', 'code', 'link', 'price', 'notes', 'caption', 'firstComment', 'hashtagGroup', 'platforms', 'collaborators', 'ytTitle']
+  const fields = ['title', 'code', 'link', 'price', 'notes', 'sizes', 'shades', 'storeOnly', 'caption', 'firstComment', 'hashtagGroup', 'platforms', 'collaborators', 'ytTitle']
   const saveDetails = () => api('/reels/' + r.id, { method: 'PATCH', body: Object.fromEntries(fields.map((k) => [k, r[k]])) })
   const save = () => run(async () => { setR(await saveDetails()) }, 'Saved')
-  const draft = (ai) => run(async () => { await saveDetails(); const d = await api(`/reels/${r.id}/caption`, { method: 'POST', body: { ai } }); set('caption', d.caption) })
+  const draft = (ai) => run(async () => {
+    await saveDetails()
+    const d = await api(`/reels/${r.id}/caption`, { method: 'POST', body: { ai } })
+    setR((x) => ({ ...x, caption: d.caption })); setCapInfo(d)
+  })
+  const fetchProduct = () => run(async () => {
+    if (!(r.link || '').trim()) return
+    await saveDetails()
+    const n = await api(`/reels/${r.id}/product`, { method: 'POST', body: { link: r.link } })
+    setR((x) => ({ ...x, title: n.title, price: n.price, code: n.code, sizes: n.sizes, shades: n.shades, link: n.link, storeOnly: false }))
+  }, 'Details filled from the website')
   const approve = () => run(async () => { await saveDetails(); setR(await api(`/reels/${r.id}/approve`, { method: 'POST' })); reels.reload() }, 'Approved')
   const schedule = () => run(async () => {
     await saveDetails()
@@ -58,7 +69,7 @@ export default function Compose() {
       <SocialTabs />
       <div className="grid" style={{ gridTemplateColumns: 'minmax(220px, 300px) minmax(0, 1fr) minmax(260px, 340px)', alignItems: 'start' }}>
         <section className="card">
-          {src ? <video src={src} controls playsInline style={{ width: '100%', aspectRatio: '9/16', background: '#111', borderRadius: 10, objectFit: 'cover' }} /> : <div className="empty">Loading video…</div>}
+          <PhonePreview src={src} caption={r.caption} firstComment={r.firstComment} />
           <div className="small muted">{r.size ? (r.size / 1048576).toFixed(1) + ' MB' : ''} · uploaded {fmtTime(r.createdAt)}</div>
           {r.status === 'review' && <div className="row"><button className="primary" disabled={busy} onClick={approve}>{t('approve')}</button><button onClick={() => setRejecting(true)}>{t('reject')}</button></div>}
         </section>
@@ -66,17 +77,25 @@ export default function Compose() {
         <section className="card">
           <h2>Details from the team</h2>
           <label className="field">Product name<input disabled={!editable} value={r.title || ''} onChange={(e) => set('title', e.target.value)} /></label>
+          <label className="check"><input type="checkbox" disabled={!editable} checked={!!r.storeOnly} onChange={(e) => setR({ ...r, storeOnly: e.target.checked, link: e.target.checked ? '' : r.link })} />Store only (not on the website)</label>
+          {!r.storeOnly && <label className="field">Website link (optional, fills the details)<span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+            <input disabled={!editable} value={r.link || ''} placeholder="https://goaadya.com/products/…" onChange={(e) => set('link', e.target.value)} />
+            <button className="sm" disabled={!editable || busy} onClick={fetchProduct}>Fetch</button></span></label>}
           <div className="row">
+            <label className="field" style={{ flex: 1 }}>Price ₹<input disabled={!editable} inputMode="numeric" value={r.price || ''} onChange={(e) => set('price', e.target.value)} /></label>
             <label className="field" style={{ flex: 2 }}>Code<input disabled={!editable} value={r.code || ''} placeholder="SFB-BLK-AJR-038" onChange={(e) => set('code', e.target.value)} /></label>
-            <label className="field" style={{ flex: 1 }}>Price ₹ (optional)<input disabled={!editable} inputMode="numeric" value={r.price || ''} onChange={(e) => set('price', e.target.value)} /></label>
           </div>
-          <label className="field">Website link<input disabled={!editable} value={r.link || ''} placeholder="goaadya.com/kaajal" onChange={(e) => set('link', e.target.value)} /></label>
-          <label className="field">Notes for the caption<input disabled={!editable} value={r.notes || ''} placeholder="Fits 32–40, Ajrak print" onChange={(e) => set('notes', e.target.value)} /></label>
+          <div className="row">
+            <label className="field" style={{ flex: 1 }}>Sizes<input disabled={!editable} value={r.sizes || ''} placeholder="32–38" onChange={(e) => set('sizes', e.target.value)} /></label>
+            <label className="field" style={{ flex: 1 }}>No. of shades<input disabled={!editable} value={r.shades || ''} placeholder="9" onChange={(e) => set('shades', e.target.value)} /></label>
+          </div>
+          <label className="field">About it (fabric, fit, colours, occasion)<input disabled={!editable} value={r.notes || ''} placeholder="Multicolour, traditional patterns, golden detailing, festive" onChange={(e) => set('notes', e.target.value)} /></label>
           <div className="row between"><h2>{t('caption')}</h2><span className="row">
             <button className="sm" disabled={!editable || busy} onClick={() => draft(false)}>Draft from details</button>
             <button className="sm" disabled={!editable || busy} onClick={() => draft(true)}>Write with AI</button></span></div>
           <textarea disabled={!editable} value={r.caption || ''} onChange={(e) => set('caption', e.target.value)} style={{ minHeight: 160 }} />
-          <div className="small muted num">{capLen} / 2,200 characters</div>
+          <div className="small muted num">{capLen} / 2,200 characters{capInfo?.added?.length ? ` · added back: ${capInfo.added.join(', ')}` : ''}</div>
+          {capInfo?.banned?.length > 0 && <div className="small" style={{ color: 'var(--danger)' }}>Remove: {capInfo.banned.join(', ')}</div>}
           <label className="field">Hashtag group<select disabled={!editable} value={r.hashtagGroup || ''} onChange={(e) => set('hashtagGroup', e.target.value)}>
             <option value="">None</option>{(social.hashtagGroups || []).map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}</select></label>
           <label className="field">First comment (optional)<input disabled={!editable} value={r.firstComment || ''} onChange={(e) => set('firstComment', e.target.value)} /></label>
