@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, fmtTime, putFile } from '../api.js'
 import { useT } from '../i18n.jsx'
@@ -90,6 +90,122 @@ export function UploadModal({ onClose, onDone, endpoint = '/reels/upload-url', c
   )
 }
 
+
+function ReviewMode({ reels, startId, onClose, onChanged }) {
+  const [ids] = useState(() => reels.map((r) => r.id))
+  const [idx, setIdx] = useState(() => Math.max(0, reels.findIndex((r) => r.id === startId)))
+  const [done, setDone] = useState({})
+  const [urls, setUrls] = useState({})
+  const [form, setForm] = useState({})
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [reasons, setReasons] = useState([])
+  const [note, setNote] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const vid = useRef(null)
+  const byId = Object.fromEntries(reels.map((r) => [r.id, r]))
+  const id = ids[idx]
+  const r = byId[id] || {}
+  const left = ids.filter((x) => !done[x]).length
+
+  const loadUrl = async (rid) => {
+    if (!rid || urls[rid]) return
+    try { const d = await api(`/reels/${rid}/download`); setUrls((u) => ({ ...u, [rid]: d.stream })) } catch (e) { /* shown on retry */ }
+  }
+  useEffect(() => {
+    loadUrl(id); loadUrl(ids[idx + 1])
+    setForm({ title: r.title || '', code: r.code || '', price: r.price || '', link: r.link || '' })
+    setRejectOpen(false); setReasons([]); setNote(''); setMsg('')
+  }, [id])
+
+  const next = () => {
+    const after = ids.findIndex((x, i) => i > idx && !done[x])
+    const before = ids.findIndex((x) => !done[x] && x !== id)
+    const n = after >= 0 ? after : before
+    if (n < 0) { onClose(); return }
+    setIdx(n)
+  }
+  const saveDetails = async () => {
+    const changed = Object.keys(form).filter((k) => String(form[k] || '') !== String(r[k] || ''))
+    if (changed.length) await api(`/reels/${id}`, { method: 'PATCH', body: Object.fromEntries(changed.map((k) => [k, form[k]])) })
+  }
+  const act = async (kind) => {
+    if (busy || done[id]) return
+    if (kind === 'reject' && !reasons.length && !note.trim()) { setMsg('Pick a reason or write a note for the editor'); return }
+    setBusy(true); setMsg('')
+    try {
+      await saveDetails()
+      if (kind === 'approve') await api(`/reels/${id}/approve`, { method: 'POST' })
+      else await api(`/reels/${id}/reject`, { method: 'POST', body: { reasons, note } })
+      setDone((d) => ({ ...d, [id]: kind })); onChanged()
+      setBusy(false); next()
+    } catch (e) { setMsg(e.message); setBusy(false) }
+  }
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
+      const v = vid.current
+      if (e.key === 'Escape') onClose()
+      else if (e.key === 'ArrowRight') next()
+      else if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1))
+      else if (e.key === 'a' || e.key === 'A') act('approve')
+      else if (e.key === 'r' || e.key === 'R') setRejectOpen(true)
+      else if (e.key === ' ' && v) { e.preventDefault(); v.paused ? v.play() : v.pause() }
+      else if (e.key === 'm' && v) v.muted = !v.muted
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const f = (k, label, ph) => <label className="field">{label}<input value={form[k] || ''} placeholder={ph} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>
+  return (
+    <div className="review-mode" role="dialog" aria-label="Review reels">
+      <div className="rm-top">
+        <strong>Review · {idx + 1} of {ids.length}</strong><span className="small muted">{left} left</span>
+        <span className="small muted rm-keys">A approve · R reject · → next · ← back · Space play/pause · M mute</span>
+        <button className="ghost" onClick={onClose} aria-label="Close review">✕ Close</button>
+      </div>
+      <div className="rm-body">
+        <div className="rm-video">
+          {urls[id] ? <video ref={vid} key={id} src={urls[id]} controls autoPlay playsInline preload="auto" />
+            : <div className="small muted">Loading video…</div>}
+        </div>
+        <div className="rm-side">
+          <div className="row between"><h2 style={{ margin: 0, fontSize: 18 }}>{r.title}</h2><span className="badge">v{r.version || 1}</span></div>
+          {done[id] && <span className={'badge ' + (done[id] === 'approve' ? 'teal' : 'warn')}>{done[id] === 'approve' ? 'Approved' : 'Sent to editor'}</span>}
+          {r.tooBig && <span className="badge danger">Over 300 MB: Instagram will refuse it</span>}
+          {f('title', 'Product name', 'Kaajal Ajrak StretchFit blouse')}
+          <div className="row" style={{ gap: 8 }}>{f('code', 'Product code', 'AB-1042')}{f('price', 'Price (₹)', '1299')}</div>
+          {f('link', 'Website link', 'https://goaadya.com/products/…')}
+          {!rejectOpen ? (
+            <div className="row">
+              <button className="primary" disabled={busy || !!done[id]} onClick={() => act('approve')}>✓ Approve (A)</button>
+              <button disabled={busy || !!done[id]} onClick={() => setRejectOpen(true)}>✕ Reject (R)</button>
+              <button className="ghost" onClick={next}>Skip →</button>
+            </div>
+          ) : (
+            <div className="rm-reject">
+              <div className="small"><strong>What needs fixing?</strong></div>
+              <div className="row">{REASONS.map((x) => (
+                <button key={x} type="button" className={'sm' + (reasons.includes(x) ? ' primary' : '')} aria-pressed={reasons.includes(x)}
+                  onClick={() => { setMsg(''); setReasons(reasons.includes(x) ? reasons.filter((y) => y !== x) : [...reasons, x]) }}>{x}</button>
+              ))}</div>
+              <textarea value={note} placeholder="Music is too loud over the price at 0:08" onChange={(e) => { setMsg(''); setNote(e.target.value) }} />
+              <div className="row">
+                <button className="primary" disabled={busy} onClick={() => act('reject')}>Send to editor</button>
+                <button className="ghost" onClick={() => setRejectOpen(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {msg && <div className="small" style={{ color: 'var(--danger)' }}>{msg}</div>}
+          <Link className="small" to={'/social/reel/' + id} onClick={onClose}>Open full details (caption, platforms, schedule)</Link>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Player({ id }) {
   const [src, setSrc] = useState(null)
   if (!src) return <button className="sm" onClick={async () => setSrc((await api(`/reels/${id}/download`)).stream)}>▶ Play</button>
@@ -103,6 +219,7 @@ export default function Pipeline() {
   const [run, busy] = useAction()
   const [upload, setUpload] = useState(false)
   const [rejecting, setRejecting] = useState(null)
+  const [reviewing, setReviewing] = useState(null)
 
   const list = reels.data || []
   const by = (s) => list.filter((r) => s.includes(r.status))
@@ -124,12 +241,12 @@ export default function Pipeline() {
       {!reels.data ? <Loading error={reels.error} /> : (
         <div className="kanban">
           <section className="col" aria-label={t('inReview')}>
-            <div className="ch"><span>{t('inReview')}</span><span className="badge">{by(['review']).length}</span></div>
+            <div className="ch"><span>{t('inReview')}</span><span className="row" style={{ gap: 6 }}><span className="badge">{by(['review']).length}</span>{by(['review']).length > 0 && <button className="sm primary" onClick={() => setReviewing(by(['review'])[0].id)}>▶ Start review</button>}</span></div>
             {by(['review']).map((r) => (
               <div key={r.id} className="reel">
                 <div className="row between"><strong>{r.title}</strong><span className="badge">v{r.version || 1}</span></div>
                 {r.tooBig && <span className="badge danger">Over 300 MB: Instagram will refuse it</span>}
-                <Player id={r.id} />
+                <button className="rm-thumb" onClick={() => setReviewing(r.id)} aria-label={'Watch ' + r.title}>▶ Watch &amp; review</button>
                 <div className="small muted">{[r.code, r.price && '₹' + r.price].filter(Boolean).join(' · ') || 'No details yet'}</div>
                 <div className="row">
                   <button className="sm primary" disabled={busy} onClick={() => approve(r)}>{t('approve')}</button>
@@ -184,6 +301,7 @@ export default function Pipeline() {
         </div>
       )}
       {upload && <UploadModal onClose={() => setUpload(false)} onDone={() => { setUpload(false); reels.reload() }} />}
+      {reviewing && <ReviewMode reels={by(['review'])} startId={reviewing} onClose={() => setReviewing(null)} onChanged={reels.reload} />}
       {rejecting && <RejectModal reel={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); reels.reload() }} />}
     </>
   )
