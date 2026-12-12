@@ -67,6 +67,15 @@ class RosterTests(unittest.TestCase):
         plan = self.gen(leaves=[{"staffId": "raji", "from": "2026-12-15", "to": "2026-12-15"}])
         msgs = roster.staff_messages(plan, defaults.STAFF, defaults.SITES)
         self.assertIn("Tue 15 Dec: Leave", msgs["raji"])
+        text = roster.summary_text(plan, defaults.STAFF, defaults.SITES)
+        self.assertNotIn("\n", text)
+        self.assertIn("Tue 15: Temple Street Anjali", text)
+        self.assertIn("Off Raji (leave)", text)
+
+    def test_wati_clean(self):
+        from app import wati
+        self.assertEqual(wati.clean("Fix the\n\nmusic    please"), "Fix the music please")
+        self.assertEqual(wati.clean(""), "-")
 
 
 class AutopilotTests(unittest.TestCase):

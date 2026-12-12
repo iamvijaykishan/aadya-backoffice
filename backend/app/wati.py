@@ -10,6 +10,12 @@ def configured():
     return secretstore.configured("wati", "endpoint", "token")
 
 
+def clean(value):
+    """WhatsApp rejects template values with newlines, tabs or long runs of spaces."""
+    text = " ".join(str(value if value not in (None, "") else "-").split())
+    return text[:1000]
+
+
 def send_template(number, template, params, broadcast="aadya-backoffice"):
     if not number or not template or not configured():
         return {"sent": False, "reason": "not configured"}
@@ -23,7 +29,7 @@ def send_template(number, template, params, broadcast="aadya-backoffice"):
     try:
         r = request("POST", f"{endpoint}/api/v1/sendTemplateMessage", params={"whatsappNumber": num},
                     json_body={"template_name": template, "broadcast_name": broadcast,
-                               "parameters": [{"name": str(k), "value": str(v)} for k, v in params.items()]},
+                               "parameters": [{"name": str(k), "value": clean(v)} for k, v in params.items()]},
                     headers={"Authorization": tok})
         return {"sent": bool(r.get("result", True)), "response": r.get("info") or ""}
     except ApiError as e:

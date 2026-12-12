@@ -195,3 +195,21 @@ def staff_messages(plan, staff, sites):
                 lines.append(f"{label}: Off")
         out[p["id"]] = f"Hi {p['name']}, your AADYA roster for the week of {plan['weekStart']}:\n" + "\n".join(lines)
     return out
+
+
+def summary_text(plan, staff, sites):
+    """One-line-per-day roster for a single WhatsApp message (no newlines allowed)."""
+    names = {p["id"]: p["name"] for p in staff}
+    short = {s["id"]: s.get("short") or s["name"] for s in sites}
+    days = []
+    for ds, day in plan["days"].items():
+        if not day["sites"]:
+            continue
+        label = dt.date.fromisoformat(ds).strftime("%a %d")
+        parts = [f"{short.get(sid, sid)} " + ", ".join(names.get(p, p) for p in ppl)
+                 for sid, ppl in day["sites"].items() if ppl]
+        off = [names.get(p, p) + ("" if r == "off" else f" ({r})") for p, r in day["off"].items()]
+        if off:
+            parts.append("Off " + ", ".join(off))
+        days.append(f"{label}: " + " | ".join(parts))
+    return "; ".join(days)

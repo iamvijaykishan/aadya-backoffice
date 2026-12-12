@@ -336,13 +336,13 @@ def publish_roster(ev, week, **_):
                                     "dueBy": (earned + dt.timedelta(days=int(rules["compOffWithinDays"]))).isoformat()})
     app = config.get("app")
     sent = {}
-    send = body_of(ev).get("sendWhatsApp", True)
-    for p in _all("STAFF"):
-        msg = plan["messages"].get(p["id"])
-        if send and msg and p.get("phone"):
-            sent[p["id"]] = wati.send_template(p["phone"], app["wati"].get("rosterTemplate"),
-                                               {"name": p["name"], "week": plan["weekStart"],
-                                                "schedule": msg.split(":\n", 1)[-1].replace("\n", " · ")})
+    if body_of(ev).get("sendWhatsApp", True):
+        text = roster.summary_text(plan, _all("STAFF"), _all("SITE"))
+        week = dt.date.fromisoformat(plan["weekStart"]).strftime("%d %b %Y")
+        for num in app.get("rosterNumbers") or []:
+            sent[num] = wati.send_template(num, app["wati"].get("rosterTemplate"),
+                                           {"week": week, "schedule": text, "travel": f"Rs {plan['travelCost']}"})
+    plan["summary"] = roster.summary_text(plan, _all("STAFF"), _all("SITE"))
     record = {**plan, "status": "published", "publishedAt": iso(now_ist()), "pinned": saved.get("pinned", {}),
               "whatsapp": sent}
     db.put("ROSTER", monday.isoformat(), record)

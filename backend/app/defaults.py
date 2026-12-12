@@ -74,9 +74,10 @@ APP = {
     "logoUrl": "/brand/logo.png",
     "googleClientId": "",
     "allowedEmails": ["aadyatrends4u@gmail.com"],
-    "alertNumbers": [],
+    "alertNumbers": ["8089090070", "8593019111"],
+    "rosterNumbers": ["8089090070"],
     "alertEmail": "aadyatrends4u@gmail.com",
-    "editorNumber": "",
-    "wati": {"rosterTemplate": "", "alertTemplate": "", "editorTemplate": "", "lang": "en"},
+    "editorNumber": "7736687650",
+    "wati": {"rosterTemplate": "aadya_bo_roster", "alertTemplate": "aadya_bo_alert", "editorTemplate": "aadya_bo_rework", "lang": "en"},
     "meta": {"igUserId": "17841462352334185", "pageId": "104456315514006", "igUsername": "gotoaadya"},
 }

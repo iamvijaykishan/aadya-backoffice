@@ -103,7 +103,7 @@ export default function RosterWeek() {
             <button className="primary" disabled={busy} onClick={publish}>{status === 'published' ? t('republish') : t('publish')}</button>
             <button disabled={busy} onClick={() => setMsgs(true)}>{t('preview')} WhatsApp</button>
             <button className="ghost" disabled={busy} onClick={reset}>{t('generate')}</button>
-            <p className="small muted" style={{ margin: 0 }}>Publishing sends each person their week on WhatsApp (when Wati is set up) and records comp-offs for anyone working an open Sunday.</p>
+            <p className="small muted" style={{ margin: 0 }}>Publishing sends Manju the week's roster on WhatsApp and records comp-offs for anyone working an open Sunday. Each person's own schedule is under Preview, ready to forward.</p>
           </div>
         </aside>
       </div>

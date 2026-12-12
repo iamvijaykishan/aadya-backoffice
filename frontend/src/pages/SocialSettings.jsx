@@ -67,9 +67,10 @@ export default function SocialSettings() {
             <div className="row between"><h3>WhatsApp alerts (Wati)</h3><Status ok={c.wati.configured}>{c.wati.configured ? 'Connected' : 'Not set'}</Status></div>
             {!c.wati.configured && <div className="small">Add <code>endpoint</code> and <code>token</code> to {secretLink(c.secrets.wati)}</div>}
             <label className="field">Alert numbers (Vijay, Manju)<input value={app.alertNumbers.join(', ')} placeholder="98470 12345, 98470 67890" onChange={(e) => setApp({ ...app, alertNumbers: list(e.target.value) })} /></label>
-            <label className="field">Editor's number<input value={app.editorNumber} onChange={(e) => setApp({ ...app, editorNumber: e.target.value })} /></label>
+            <label className="field">Editor's number (rework requests)<input value={app.editorNumber} onChange={(e) => setApp({ ...app, editorNumber: e.target.value })} /></label>
+            <label className="field">Weekly roster goes to<input value={(app.rosterNumbers || []).join(', ')} onChange={(e) => setApp({ ...app, rosterNumbers: list(e.target.value) })} /></label>
             <div className="small muted">Approved Wati template names:</div>
-            {[['rosterTemplate', 'Weekly roster to staff'], ['alertTemplate', 'Alerts to you'], ['editorTemplate', 'Rework request to editor']].map(([k, l]) => (
+            {[['rosterTemplate', 'Weekly roster to Manju'], ['alertTemplate', 'Alerts to you'], ['editorTemplate', 'Rework request to editor']].map(([k, l]) => (
               <label key={k} className="field">{l}<input value={app.wati[k]} onChange={(e) => setApp({ ...app, wati: { ...app.wati, [k]: e.target.value } })} /></label>
             ))}
           </section>
