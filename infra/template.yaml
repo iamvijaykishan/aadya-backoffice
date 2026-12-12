@@ -67,6 +67,75 @@ Resources:
               - { StorageClass: STANDARD_IA, TransitionInDays: 30 }
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
+  ShootsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: aadya-reels-shoots
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT, GET, HEAD]
+            AllowedOrigins: ['*']
+            AllowedHeaders: ['*']
+            ExposedHeaders: [ETag]
+            MaxAge: 3600
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 }
+          - Id: archive-raw-clips-after-60-days
+            Status: Enabled
+            Transitions:
+              - { StorageClass: GLACIER_IR, TransitionInDays: 60 }
+      Tags:
+        - { Key: app, Value: aadya-backoffice }
+        - { Key: purpose, Value: raw camera clips from shoot days }
+
+  PipelineBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: aadya-reels-pipeline
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT, GET, HEAD]
+            AllowedOrigins: ['*']
+            AllowedHeaders: ['*']
+            ExposedHeaders: [ETag]
+            MaxAge: 3600
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 }
+          - Id: archive-old-posted-reels
+            Status: Enabled
+            Prefix: 6-archive/
+            Transitions:
+              - { StorageClass: GLACIER_IR, TransitionInDays: 90 }
+      Tags:
+        - { Key: app, Value: aadya-backoffice }
+        - { Key: purpose, Value: edited reels from inbox to published }
+
   WebBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -156,6 +225,12 @@ Resources:
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt MediaBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: [!Sub '${PipelineBucket.Arn}/*', !Sub '${ShootsBucket.Arn}/*']
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: [!GetAtt PipelineBucket.Arn, !GetAtt ShootsBucket.Arn]
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: [!Ref MetaSecretArn, !Ref SessionSecret, !Ref GoogleSecret, !Ref WatiSecret, !Ref AiSecret]
@@ -374,5 +449,9 @@ Outputs:
     Value: !Ref WebBucket
   MediaBucketName:
     Value: !Ref MediaBucket
+  ShootsBucketName:
+    Value: !Ref ShootsBucket
+  PipelineBucketName:
+    Value: !Ref PipelineBucket
   TableName:
     Value: !Ref DataTable
