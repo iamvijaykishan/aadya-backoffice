@@ -383,10 +383,13 @@ def reel_upload(ev, **_):
 def _new_upload(rid, d, source):
     if int(d.get("size") or 0) > 300 * 1024 * 1024:
         raise HttpError(400, "Instagram reels must be under 300 MB")
-    key = f"raw/{rid}/v1.mp4"
-    social.save_reel({"id": rid, "status": "uploading", "version": 1, "videoKey": key, "source": source,
-                      "title": d.get("title") or os.path.splitext(d.get("filename") or "Reel")[0],
-                      "createdAt": iso(now_ist()), "size": d.get("size"), "platforms": config.get("social")["defaults"]})
+    title = d.get("title") or os.path.splitext(d.get("filename") or "Reel")[0]
+    taken = {r.get("slug") for r in social.list_reels()}
+    slug = social.unique_slug(social.slugify(title), taken)
+    key = social.FOLDERS["inbox"] + f"{slug}-v1.mp4"
+    social.save_reel({"id": rid, "status": "uploading", "version": 1, "slug": slug, "videoKey": key, "source": source,
+                      "title": title, "createdAt": iso(now_ist()), "size": d.get("size"),
+                      "platforms": config.get("social")["defaults"]})
     return {"id": rid, "key": key, "url": social.upload_url(key, d.get("contentType") or "video/mp4")}
 
 
@@ -401,6 +404,8 @@ def _confirm(rid):
     if not h:
         raise HttpError(400, "The upload didn't finish. Try again.")
     r["size"] = h["ContentLength"]
+    if social.folder_of(r["videoKey"]) == "inbox":
+        social.move_to(r, "review", social.file_name(r))
     r["status"] = "review"
     r["submittedAt"] = iso(now_ist())
     saved = social.save_reel(r)
@@ -438,6 +443,7 @@ def reel_approve(ev, rid, **_):
         raise HttpError(400, "Only reels in review can be approved")
     if not (r.get("caption") or "").strip():
         r["caption"] = captions.template_caption(r, config.get("social"))
+    social.move_to(r, "approved")
     r.update({"status": "approved", "approvedAt": iso(now_ist()), "approvedBy": ev["_user"]["email"],
               "mode": r.get("mode") or "auto",
               "order": max([x.get("order", 0) for x in social.stack()] + [0]) + 1})
@@ -452,6 +458,7 @@ def reel_reject(ev, rid, **_):
     d = body_of(ev)
     if not d.get("reasons") and not d.get("note"):
         raise HttpError(400, "Pick a reason or write a note for the editor")
+    social.move_to(r, "rejected")
     r.update({"status": "rejected", "rejectReasons": d.get("reasons", []), "rejectNote": d.get("note", ""),
               "rejectedAt": iso(now_ist()), "rejectedBy": ev["_user"]["email"]})
     saved = social.save_reel(r)
@@ -465,6 +472,7 @@ def reel_reject(ev, rid, **_):
 @route("POST", "/api/reels/{rid}/back-to-review")
 def reel_unapprove(ev, rid, **_):
     r = social.get_reel(rid)
+    social.move_to(r, "review")
     r.update({"status": "review", "slotAt": None, "lockedAt": None})
     social.save_reel(r)
     _replan()
@@ -552,6 +560,11 @@ def reel_delete(ev, rid, **_):
     r = social.get_reel(rid)
     if r["status"] in ("publishing", "published"):
         raise HttpError(400, "Published reels can't be deleted here")
+    if social.folder_of(r.get("videoKey")) in ("inbox", "review"):
+        try:
+            social.move_to(r, "archive", f"deleted-{social.file_name(r)}")
+        except Exception:
+            pass
     db.delete("REEL", rid)
     _replan()
     return {"ok": True}
@@ -616,9 +629,7 @@ def library(ev, **_):
     for r in social.list_reels():
         items.append({"id": r["id"], "title": r.get("title"), "status": r["status"], "size": r.get("size"),
                       "version": r.get("version"), "createdAt": r.get("createdAt"), "key": r.get("videoKey"),
-                      "folder": {"review": "raw", "uploading": "raw", "rejected": "rejected",
-                                 "approved": "approved", "publishing": "approved",
-                                 "published": "published", "failed": "approved"}.get(r["status"], "raw")})
+                      "folder": social.folder_of(r.get("videoKey")), "tooBig": r.get("tooBig")})
     return items
 
 
@@ -656,7 +667,10 @@ def editor_upload(ev, token, **_):
         if r["status"] != "rejected":
             raise HttpError(400, "This reel isn't waiting for rework")
         v = int(r.get("version", 1)) + 1
-        key = f"raw/{r['id']}/v{v}.mp4"
+        if not r.get("slug"):
+            r["slug"] = social.slugify(r.get("title") or r["id"])
+            social.save_reel(r)
+        key = social.FOLDERS["review"] + social.file_name(r, v)
         return {"id": r["id"], "key": key, "version": v,
                 "url": social.upload_url(key, d.get("contentType") or "video/mp4")}
     return _new_upload(new_id("r_"), d, source="editor")
@@ -668,7 +682,7 @@ def editor_confirm(ev, token, **_):
     d = body_of(ev)
     r = social.get_reel(d["id"])
     if d.get("key") and d["key"] != r["videoKey"]:
-        if not d["key"].startswith(f"raw/{r['id']}/"):
+        if not d["key"].startswith(social.FOLDERS["review"] + (r.get("slug") or "") + "-v"):
             raise HttpError(400, "Wrong upload")
         r["previousKeys"] = (r.get("previousKeys") or []) + [r["videoKey"]]
         r["videoKey"] = d["key"]

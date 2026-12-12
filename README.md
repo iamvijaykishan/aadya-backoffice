@@ -26,7 +26,8 @@ Rostering and social media publishing for AADYA, running serverless in AWS Mumba
 | Web app (React, Vite) | S3 + CloudFront (temporary `*.cloudfront.net` address) |
 | API | Lambda function URL behind CloudFront at `/api/*`, protected by an origin header |
 | Data | DynamoDB single table `aadya-backoffice`, on-demand |
-| Reels | S3 `aadya-backoffice-media-<account>` (private, presigned uploads/downloads) |
+| Reels | S3 `aadya-reels-pipeline`: `1-inbox/` → `2-review/` → `3-rejected/` / `4-approved/` → `5-published/` → `6-archive/` (files move as status changes) |
+| Raw footage | S3 `aadya-reels-shoots`: one folder per shoot date, archive storage after 60 days |
 | Schedules | EventBridge: tick every 5 minutes, nightly at 02:00 IST |
 | Secrets | Secrets Manager: `aadya/meta/publisher-token`, `aadya/app/session`, `aadya/google/oauth`, `aadya/wati`, `aadya/anthropic` |
 | Sign-in | Google Identity Services ID token, allowed emails only, signed HttpOnly cookie |

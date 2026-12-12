@@ -111,6 +111,7 @@ export default function Pipeline() {
             {by(['review']).map((r) => (
               <div key={r.id} className="reel">
                 <div className="row between"><strong>{r.title}</strong><span className="badge">v{r.version || 1}</span></div>
+                {r.tooBig && <span className="badge danger">Over 300 MB: Instagram will refuse it</span>}
                 <Player id={r.id} />
                 <div className="small muted">{[r.code, r.price && '₹' + r.price].filter(Boolean).join(' · ') || 'No details yet'}</div>
                 <div className="row">

@@ -33,8 +33,14 @@ def tick(event=None, context=None):
 def _tick():
     now = now_ist()
     app, s = config.get("app"), config.get("social")
-    reels = social.list_reels()
     started, advanced = [], []
+
+    # New edits dropped into 1-inbox/ become reels waiting in 2-review/.
+    added = social.ingest_inbox(s["defaults"])
+    if added:
+        names = ", ".join(r["title"] for r in added[:3]) + (f" and {len(added) - 3} more" if len(added) > 3 else "")
+        social.notify(app, "alert", {"message": f"{len(added)} new reel(s) to review: {names}"})
+    reels = social.list_reels()
 
     # Lock today's autopilot slots at the lock hour so the time stops moving.
     if now.hour >= int(s.get("lockHour", 12)):
@@ -62,7 +68,7 @@ def _tick():
 
     if started:
         social.replan(s, _grid(), now)
-    return {"started": started, "advanced": advanced}
+    return {"ingested": len(added), "started": started, "advanced": advanced}
 
 
 def nightly(event=None, context=None):
@@ -90,6 +96,14 @@ def nightly(event=None, context=None):
         if mid and (r.get("publishedAt") or "") >= cutoff:
             r["stats"] = meta.media_insights(mid)
             social.save_reel(r)
+    old = iso(now_ist() - dt.timedelta(days=90))
+    for r in social.list_reels("published"):
+        if (r.get("publishedAt") or "9999") < old and social.folder_of(r.get("videoKey")) == "published":
+            try:
+                social.move_to(r, "archive")
+                social.save_reel(r)
+            except Exception:
+                traceback.print_exc()
     for link in db.query("EDITORLINK"):
         if link.get("expires", "") < iso(now_ist()):
             db.delete("EDITORLINK", link["sk"])

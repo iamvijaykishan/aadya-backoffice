@@ -212,34 +212,70 @@ class ApiTests(unittest.TestCase):
 
     def test_reel_pipeline(self):
         from app import social as soc
+        fake = FakeS3()
         with mock.patch.object(soc, "upload_url", return_value="https://put"), \
              mock.patch.object(soc, "head", return_value={"ContentLength": 1000}), \
+             mock.patch.object(soc, "s3", return_value=fake), \
              mock.patch.object(soc, "download_url", return_value="https://get"):
             st, up = self.call("POST", "/api/reels/upload-url", {"filename": "Kaajal.mp4", "size": 1000})
             rid = up["id"]
+            self.assertTrue(up["key"].startswith("1-inbox/kaajal"))
+            fake.objects[up["key"]] = 1000
             st, r = self.call("POST", f"/api/reels/{rid}/confirm")
             self.assertEqual(r["status"], "review")
+            self.assertEqual(r["videoKey"], "2-review/kaajal-v1.mp4")
             st, r = self.call("PATCH", f"/api/reels/{rid}", {"code": "SFB-1", "price": "900", "link": "goaadya.com/kaajal"})
             st, r = self.call("POST", f"/api/reels/{rid}/reject", {})
             self.assertEqual(st, 400)
             st, r = self.call("POST", f"/api/reels/{rid}/reject", {"reasons": ["Audio"], "note": "Fix music"})
             self.assertEqual(r["status"], "rejected")
+            self.assertEqual(r["videoKey"], "3-rejected/kaajal-v1.mp4")
             st, link = self.call("GET", "/api/editor-link")
             tok = link["url"].rsplit("/", 1)[1]
             st, ed = self.call("GET", f"/api/editor/{tok}", auth=False)
             self.assertEqual(len(ed["rework"]), 1)
             st, u = self.call("POST", f"/api/editor/{tok}/upload-url", {"reelId": rid}, auth=False)
-            self.assertEqual(u["version"], 2)
+            self.assertEqual((u["version"], u["key"]), (2, "2-review/kaajal-v2.mp4"))
             st, r = self.call("POST", f"/api/editor/{tok}/confirm", {"id": rid, "key": u["key"], "version": 2}, auth=False)
             self.assertEqual((r["status"], r["version"]), ("review", 2))
             st, r = self.call("POST", f"/api/reels/{rid}/approve")
             self.assertEqual(r["status"], "approved")
+            self.assertEqual(r["videoKey"], "4-approved/kaajal-v2.mp4")
             self.assertIn("₹900", r["caption"])
             self.assertTrue(r.get("slotAt"))
             st, cal = self.call("GET", "/api/calendar", qs={"from": r["slotAt"][:10], "to": r["slotAt"][:10]})
             self.assertEqual(len(cal), 1)
             st, bad = self.call("GET", "/api/editor/nope", auth=False)
             self.assertEqual(st, 403)
+
+
+    def test_inbox_pickup(self):
+        from app import social as soc
+        fake = FakeS3({"1-inbox/2026-11-21/reel-01.mp4": 5000, "1-inbox/2026-11-21/notes.txt": 10,
+                       "1-inbox/big.mp4": 400 * 1024 * 1024})
+        with mock.patch.object(soc, "s3", return_value=fake):
+            added = soc.ingest_inbox({"facebook": True})
+            self.assertEqual(len(added), 2)
+            keys = sorted(r["videoKey"] for r in added)
+            self.assertEqual(keys, ["2-review/2026-11-21-reel-01-v1.mp4", "2-review/big-v1.mp4"])
+            self.assertTrue(next(r for r in added if r["slug"] == "big")["tooBig"])
+            self.assertEqual(soc.ingest_inbox({}), [])  # nothing new the second time
+            self.assertIn("1-inbox/2026-11-21/notes.txt", fake.objects)
+
+
+class FakeS3:
+    def __init__(self, objects=None):
+        self.objects = dict(objects or {})
+
+    def copy_object(self, Bucket, Key, CopySource, **_):
+        self.objects[Key] = self.objects.get(CopySource["Key"], 1)
+
+    def delete_object(self, Bucket, Key):
+        self.objects.pop(Key, None)
+
+    def list_objects_v2(self, Bucket, Prefix, **_):
+        return {"Contents": [{"Key": k, "Size": v} for k, v in sorted(self.objects.items()) if k.startswith(Prefix)],
+                "IsTruncated": False}
 
 
 if __name__ == "__main__":

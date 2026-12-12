@@ -35,38 +35,6 @@ Resources:
       SSESpecification: { SSEEnabled: true }
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
-  MediaBucket:
-    Type: AWS::S3::Bucket
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      BucketName: !Sub aadya-backoffice-media-${AWS::AccountId}
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
-      CorsConfiguration:
-        CorsRules:
-          - AllowedMethods: [PUT, GET, HEAD]
-            AllowedOrigins: ['*']
-            AllowedHeaders: ['*']
-            ExposedHeaders: [ETag]
-            MaxAge: 3600
-      LifecycleConfiguration:
-        Rules:
-          - Id: abort-incomplete-uploads
-            Status: Enabled
-            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 }
-          - Id: cheaper-storage-after-30-days
-            Status: Enabled
-            Transitions:
-              - { StorageClass: STANDARD_IA, TransitionInDays: 30 }
-      Tags: [{ Key: app, Value: aadya-backoffice }]
-
   ShootsBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -220,12 +188,6 @@ Resources:
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:UpdateItem]
                 Resource: !GetAtt DataTable.Arn
               - Effect: Allow
-                Action: [s3:GetObject, s3:PutObject]
-                Resource: !Sub ${MediaBucket.Arn}/*
-              - Effect: Allow
-                Action: s3:ListBucket
-                Resource: !GetAtt MediaBucket.Arn
-              - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
                 Resource: [!Sub '${PipelineBucket.Arn}/*', !Sub '${ShootsBucket.Arn}/*']
               - Effect: Allow
@@ -253,7 +215,7 @@ Resources:
       Environment:
         Variables:
           TABLE: !Ref DataTable
-          MEDIA_BUCKET: !Ref MediaBucket
+          MEDIA_BUCKET: !Ref PipelineBucket
           META_SECRET: !Ref MetaSecretArn
           SESSION_SECRET: !Ref SessionSecret
           GOOGLE_SECRET: !Ref GoogleSecret
@@ -304,7 +266,7 @@ Resources:
       Environment:
         Variables:
           TABLE: !Ref DataTable
-          MEDIA_BUCKET: !Ref MediaBucket
+          MEDIA_BUCKET: !Ref PipelineBucket
           META_SECRET: !Ref MetaSecretArn
           SESSION_SECRET: !Ref SessionSecret
           GOOGLE_SECRET: !Ref GoogleSecret
@@ -333,7 +295,7 @@ Resources:
       Environment:
         Variables:
           TABLE: !Ref DataTable
-          MEDIA_BUCKET: !Ref MediaBucket
+          MEDIA_BUCKET: !Ref PipelineBucket
           META_SECRET: !Ref MetaSecretArn
           SESSION_SECRET: !Ref SessionSecret
           GOOGLE_SECRET: !Ref GoogleSecret
@@ -447,8 +409,6 @@ Outputs:
     Value: !Ref Distribution
   WebBucketName:
     Value: !Ref WebBucket
-  MediaBucketName:
-    Value: !Ref MediaBucket
   ShootsBucketName:
     Value: !Ref ShootsBucket
   PipelineBucketName:

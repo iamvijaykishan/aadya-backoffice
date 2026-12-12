@@ -46,6 +46,88 @@ def head(key):
         return None
 
 
+# ---------- folders in aadya-reels-pipeline ----------
+
+FOLDERS = {"inbox": "1-inbox/", "review": "2-review/", "rejected": "3-rejected/", "approved": "4-approved/",
+           "published": "5-published/", "archive": "6-archive/"}
+VIDEO_EXT = (".mp4", ".mov", ".m4v")
+
+
+def slugify(text):
+    out = "".join(ch if ch.isalnum() else "-" for ch in (text or "reel").lower())
+    while "--" in out:
+        out = out.replace("--", "-")
+    return out.strip("-")[:60] or "reel"
+
+
+def unique_slug(base, taken):
+    slug, n = base, 2
+    while slug in taken:
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+def file_name(r, version=None):
+    return f"{r['slug']}-v{version or r.get('version', 1)}.mp4"
+
+
+def folder_of(key):
+    for name, prefix in FOLDERS.items():
+        if (key or "").startswith(prefix):
+            return name
+    return "other"
+
+
+def move_to(r, folder, name=None):
+    """Server-side move of the reel's current file into a pipeline folder."""
+    src = r["videoKey"]
+    dest = FOLDERS[folder] + (name or src.rsplit("/", 1)[-1])
+    if src == dest:
+        return r
+    s3().copy_object(Bucket=BUCKET, Key=dest, CopySource={"Bucket": BUCKET, "Key": src}, MetadataDirective="COPY")
+    s3().delete_object(Bucket=BUCKET, Key=src)
+    r["videoKey"] = dest
+    return r
+
+
+def list_keys(prefix):
+    keys, token = [], None
+    while True:
+        p = {"Bucket": BUCKET, "Prefix": prefix}
+        if token:
+            p["ContinuationToken"] = token
+        res = s3().list_objects_v2(**p)
+        keys += [(o["Key"], o["Size"]) for o in res.get("Contents", []) if not o["Key"].endswith("/")]
+        if not res.get("IsTruncated"):
+            return keys
+        token = res["NextContinuationToken"]
+
+
+def ingest_inbox(defaults_platforms, limit=50):
+    """Turn new files dropped in 1-inbox/ into reels in 2-review/. Returns the new reels."""
+    reels = list_reels()
+    known = {r.get("videoKey") for r in reels}
+    taken = {r.get("slug") for r in reels}
+    added = []
+    for key, size in list_keys(FOLDERS["inbox"]):
+        if key in known or not key.lower().endswith(VIDEO_EXT):
+            continue
+        rel = key[len(FOLDERS["inbox"]):]
+        stem = rel.rsplit(".", 1)[0]
+        parts = stem.split("/")
+        title = " ".join(p.replace("-", " ").replace("_", " ") for p in parts).strip()
+        slug = unique_slug(slugify("-".join(parts)), taken)
+        taken.add(slug)
+        r = {"id": new_id("r_"), "status": "review", "version": 1, "slug": slug, "videoKey": key, "title": title,
+             "source": "inbox", "createdAt": iso(now_ist()), "submittedAt": iso(now_ist()), "size": size,
+             "tooBig": size > 300 * 1024 * 1024, "platforms": dict(defaults_platforms), "originalName": rel}
+        move_to(r, "review", file_name(r))
+        added.append(save_reel(r))
+        if len(added) >= limit:
+            break
+    return added
+
+
 # ---------- best times ----------
 
 DEFAULT_CURVE = {18: 0.58, 19: 0.70, 20: 0.69, 21: 0.61, 22: 0.48, 17: 0.50, 16: 0.42, 13: 0.40, 12: 0.38, 11: 0.33,
@@ -258,6 +340,10 @@ def advance(r, app_cfg, social):
         if not pending:
             r["status"] = "published"
             r["publishedAt"] = iso(now_ist())
+            try:
+                move_to(r, "published", f"{now_ist().date().isoformat()}-{r.get('slug') or r['id']}.mp4")
+            except Exception:
+                pass  # posting succeeded; file stays in 4-approved
             r["permalink"] = ig.get("permalink")
             r["lastPostedAt"] = r["publishedAt"]
         save_reel(r)
@@ -299,6 +385,10 @@ def make_refresh_copy(r):
     copy["caption"] = "Back in stock ✨\n" + caption_text(r)
     copy["createdAt"] = iso(now_ist())
     copy["order"] = max([x.get("order", 0) for x in stack()] + [0]) + 1
+    copy["slug"] = f"{r.get('slug') or r['id']}-refresh{int(r.get('reposts', 0)) + 1}"
+    dest = FOLDERS["approved"] + file_name(copy)
+    s3().copy_object(Bucket=BUCKET, Key=dest, CopySource={"Bucket": BUCKET, "Key": r["videoKey"]}, MetadataDirective="COPY")
+    copy["videoKey"] = dest
     r["reposts"] = int(r.get("reposts", 0)) + 1
     save_reel(r)
     return save_reel(copy)
