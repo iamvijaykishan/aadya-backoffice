@@ -565,6 +565,24 @@ def reel_refresh(ev, rid, **_):
     return copy
 
 
+@route("POST", "/api/reels/{rid}/mark-posted")
+def reel_mark_posted(ev, rid, **_):
+    """Reel was already posted outside the app: file it under Published without posting again."""
+    r = social.get_reel(rid)
+    if r["status"] in ("publishing", "published"):
+        raise HttpError(400, "This reel is already published")
+    d = body_of(ev)
+    r["status"] = "published"
+    r["postedOutside"] = True
+    r["publishedAt"] = d.get("when") or iso(now_ist())
+    for k in ("slotAt", "lockedAt", "mode", "fixedAt", "order"):
+        r.pop(k, None)
+    social.move_to(r, "published", f"{r['publishedAt'][:10]}-{r.get('slug') or r['id']}.mp4")
+    saved = social.save_reel(r)
+    _replan()
+    return saved
+
+
 @route("GET", "/api/reels/{rid}/download")
 def reel_download(ev, rid, **_):
     r = social.get_reel(rid)

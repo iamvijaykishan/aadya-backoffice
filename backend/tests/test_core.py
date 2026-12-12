@@ -276,6 +276,18 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((st, b["added"]), (200, 1))
             self.assertIn("1-inbox/2026-11-21/notes.txt", fake.objects)
 
+    def test_mark_posted(self):
+        from app import social as soc
+        fake = FakeS3({"1-inbox/old-reel.mp4": 5000})
+        with mock.patch.object(soc, "s3", return_value=fake):
+            r = soc.ingest_inbox({})[0]
+            st, b = self.call("POST", f"/api/reels/{r['id']}/mark-posted", {})
+            self.assertEqual((st, b["status"], b["postedOutside"]), (200, "published", True))
+            self.assertTrue(b["videoKey"].startswith("5-published/") and b["videoKey"].endswith("-old-reel.mp4"))
+            self.assertIn(b["videoKey"], fake.objects)
+            st, b = self.call("POST", f"/api/reels/{r['id']}/mark-posted", {})
+            self.assertEqual(st, 400)
+
 
 class FakeS3:
     def __init__(self, objects=None):
@@ -294,3 +306,4 @@ class FakeS3:
 
 if __name__ == "__main__":
     unittest.main()
+

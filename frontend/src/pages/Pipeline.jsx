@@ -136,6 +136,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
     try {
       await saveDetails()
       if (kind === 'approve') await api(`/reels/${id}/approve`, { method: 'POST' })
+      else if (kind === 'posted') await api(`/reels/${id}/mark-posted`, { method: 'POST', body: {} })
       else await api(`/reels/${id}/reject`, { method: 'POST', body: { reasons, note } })
       setDone((d) => ({ ...d, [id]: kind })); onChanged()
       setBusy(false); next()
@@ -151,6 +152,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
       else if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1))
       else if (e.key === 'a' || e.key === 'A') act('approve')
       else if (e.key === 'r' || e.key === 'R') setRejectOpen(true)
+      else if (e.key === 'p' || e.key === 'P') act('posted')
       else if (e.key === ' ' && v) { e.preventDefault(); v.paused ? v.play() : v.pause() }
       else if (e.key === 'm' && v) v.muted = !v.muted
     }
@@ -163,7 +165,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
     <div className="review-mode" role="dialog" aria-label="Review reels">
       <div className="rm-top">
         <strong>Review · {idx + 1} of {ids.length}</strong><span className="small muted">{left} left</span>
-        <span className="small muted rm-keys">A approve · R reject · → next · ← back · Space play/pause · M mute</span>
+        <span className="small muted rm-keys">A approve · R reject · P already posted · → next · ← back · Space play/pause · M mute</span>
         <button className="ghost" onClick={onClose} aria-label="Close review">✕ Close</button>
       </div>
       <div className="rm-body">
@@ -173,7 +175,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
         </div>
         <div className="rm-side">
           <div className="row between"><h2 style={{ margin: 0, fontSize: 18 }}>{r.title}</h2><span className="badge">v{r.version || 1}</span></div>
-          {done[id] && <span className={'badge ' + (done[id] === 'approve' ? 'teal' : 'warn')}>{done[id] === 'approve' ? 'Approved' : 'Sent to editor'}</span>}
+          {done[id] && <span className={'badge ' + (done[id] === 'approve' ? 'teal' : 'warn')}>{done[id] === 'approve' ? 'Approved' : done[id] === 'posted' ? 'Filed as already posted' : 'Sent to editor'}</span>}
           {r.tooBig && <span className="badge danger">Over 300 MB: Instagram will refuse it</span>}
           {f('title', 'Product name', 'Kaajal Ajrak StretchFit blouse')}
           <div className="row" style={{ gap: 8 }}>{f('code', 'Product code', 'AB-1042')}{f('price', 'Price (₹)', '1299')}</div>
@@ -182,6 +184,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
             <div className="row">
               <button className="primary" disabled={busy || !!done[id]} onClick={() => act('approve')}>✓ Approve (A)</button>
               <button disabled={busy || !!done[id]} onClick={() => setRejectOpen(true)}>✕ Reject (R)</button>
+              <button disabled={busy || !!done[id]} onClick={() => act('posted')} title="Already on Instagram: file it under Published without posting again">Already posted (P)</button>
               <button className="ghost" onClick={next}>Skip →</button>
             </div>
           ) : (
@@ -306,7 +309,7 @@ export default function Pipeline() {
               <Link key={r.id} to={'/social/reel/' + r.id} className="reel" style={{ textDecoration: 'none', color: 'inherit' }}>
                 <div className="row between"><strong>{r.title}</strong>
                   <span className={'badge ' + (r.status === 'published' ? 'teal' : r.status === 'failed' ? 'danger' : 'warn')}>{r.status === 'published' ? 'Done' : r.status === 'failed' ? 'Failed' : 'Posting…'}</span></div>
-                <div className="small muted">{fmtTime(r.publishedAt || r.updatedAt)}</div>
+                <div className="small muted">{r.postedOutside ? 'Posted earlier, outside the app' : fmtTime(r.publishedAt || r.updatedAt)}</div>
                 {r.stats && <div className="small num">{r.stats.views ?? '–'} views · {r.stats.likes ?? '–'} likes · {r.stats.saved ?? '–'} saves</div>}
               </Link>
             ))}
