@@ -1,0 +1,107 @@
+"""Scheduled jobs.
+
+tick    (every 5 minutes): lock today's autopilot times at noon, start reels that
+         are due, and move publishing reels forward.
+nightly (02:00 IST): save Instagram's online-followers data (Instagram keeps only
+         30 days), check the Meta token, refresh reel stats, re-plan autopilot,
+         warn when the approved stack is running low.
+"""
+import datetime as dt
+import traceback
+
+from . import config, db, meta, social
+from .http import ApiError
+from .util import iso, now_ist
+
+
+def _grid():
+    s = config.get("social")
+    ins = [db.strip(i) for i in db.query("INSIGHT")][-30:]
+    followers = (db.get("CONFIG", "igstats") or {}).get("followers")
+    return social.best_times(ins, followers, int(s.get("tzShiftMinutes", 810)))[0]
+
+
+def tick(event=None, context=None):
+    now = now_ist()
+    app, s = config.get("app"), config.get("social")
+    reels = social.list_reels()
+    started, advanced = [], []
+
+    # Lock today's autopilot slots at the lock hour so the time stops moving.
+    if now.hour >= int(s.get("lockHour", 12)):
+        for r in reels:
+            if (r["status"] == "approved" and r.get("mode", "auto") == "auto" and not r.get("lockedAt")
+                    and (r.get("slotAt") or "")[:10] == now.date().isoformat()):
+                r["lockedAt"] = iso(now)
+                social.save_reel(r)
+
+    for r in social.list_reels("approved"):
+        due = social.due_at(r)
+        if due and due <= now:
+            social.begin_publish(r)
+            started.append(r["id"])
+
+    for r in social.list_reels("publishing"):
+        before = r["status"]
+        r = social.advance(r, app, s)
+        advanced.append({"id": r["id"], "status": r["status"]})
+        if before != r["status"]:
+            if r["status"] == "published":
+                social.notify(app, "alert", {"message": f"Posted: {r.get('title')} {r.get('permalink') or ''}"})
+            elif r["status"] == "failed":
+                social.notify(app, "alert", {"message": f"Posting failed for {r.get('title')}: {r.get('lastError')}"})
+
+    if started:
+        social.replan(s, _grid(), now)
+    return {"started": started, "advanced": advanced}
+
+
+def nightly(event=None, context=None):
+    app, s = config.get("app"), config.get("social")
+    ig = app["meta"]["igUserId"]
+    report = {}
+    try:
+        h = meta.health(ig)
+        db.put("CONFIG", "igstats", {"followers": h["followers"], "posts": h["posts"], "checkedAt": iso(now_ist()),
+                                     "quotaTotal": h.get("quotaTotal")})
+        report["token"] = "ok"
+    except ApiError as e:
+        report["token"] = e.message
+        social.notify(app, "alert", {"message": f"Instagram connection problem: {e.message}"})
+    try:
+        for day in meta.online_followers(ig):
+            if day["value"]:
+                db.put("INSIGHT", day["end_time"][:10], day)
+        report["insights"] = "saved"
+    except ApiError as e:
+        report["insights"] = e.message
+    cutoff = iso(now_ist() - dt.timedelta(days=30))
+    for r in social.list_reels("published"):
+        mid = ((r.get("steps") or {}).get("ig") or {}).get("mediaId")
+        if mid and (r.get("publishedAt") or "") >= cutoff:
+            r["stats"] = meta.media_insights(mid)
+            social.save_reel(r)
+    for link in db.query("EDITORLINK"):
+        if link.get("expires", "") < iso(now_ist()):
+            db.delete("EDITORLINK", link["sk"])
+    social.replan(s, _grid())
+    st = social.stack()
+    per_day = max(1, int(s.get("reelsPerDay", 1)))
+    if len(st) / per_day < int(s.get("lowStackDays", 5)):
+        social.notify(app, "alert", {"message": f"Only {len(st)} approved reels left in the stack"})
+    report["stack"] = len(st)
+    return report
+
+
+def safe(fn):
+    def run(event=None, context=None):
+        try:
+            return fn(event, context)
+        except Exception:
+            traceback.print_exc()
+            raise
+    return run
+
+
+tick_handler = safe(tick)
+nightly_handler = safe(nightly)

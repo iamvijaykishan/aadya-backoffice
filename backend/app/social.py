@@ -1,0 +1,304 @@
+"""Reel pipeline, autopilot planning and the publishing state machine.
+
+Reel statuses:
+  uploading -> review -> (rejected -> review as next version) -> approved
+  approved (in the stack, mode auto|fixed|now) -> publishing -> published | failed
+"""
+import datetime as dt
+import os
+
+import boto3
+from botocore.config import Config
+
+from . import db, meta, wati, youtube
+from .defaults import WEEKDAYS
+from .http import ApiError
+from .util import IST, iso, new_id, now_ist, parse_iso
+
+BUCKET = os.environ.get("MEDIA_BUCKET", "")
+_s3 = None
+
+
+def s3():
+    global _s3
+    if _s3 is None:
+        _s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+                           config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
+    return _s3
+
+
+def upload_url(key, content_type="video/mp4"):
+    return s3().generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": content_type},
+                                       ExpiresIn=3600)
+
+
+def download_url(key, seconds=3600, filename=None):
+    p = {"Bucket": BUCKET, "Key": key}
+    if filename:
+        p["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
+    return s3().generate_presigned_url("get_object", Params=p, ExpiresIn=seconds)
+
+
+def head(key):
+    try:
+        return s3().head_object(Bucket=BUCKET, Key=key)
+    except Exception:
+        return None
+
+
+# ---------- best times ----------
+
+DEFAULT_CURVE = {18: 0.58, 19: 0.70, 20: 0.69, 21: 0.61, 22: 0.48, 17: 0.50, 16: 0.42, 13: 0.40, 12: 0.38, 11: 0.33,
+                 10: 0.28, 9: 0.22, 8: 0.15, 14: 0.38, 15: 0.40, 23: 0.30}
+
+
+def best_times(insights, followers, tz_shift_minutes=810):
+    """Average % of followers online by IST weekday and hour.
+
+    Instagram reports online_followers hours in Pacific time; tz_shift_minutes
+    moves them to IST (810 = +13h30, adjust in Settings if needed).
+    Returns ({(weekday, hour): pct}, days_of_data).
+    """
+    sums, counts = {}, {}
+    for day in insights:
+        try:
+            end = dt.datetime.fromisoformat(day["end_time"].replace("+0000", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        base = (end - dt.timedelta(days=1)).date()
+        for h, v in (day.get("value") or {}).items():
+            when = dt.datetime.combine(base, dt.time(int(h))) + dt.timedelta(minutes=tz_shift_minutes)
+            k = (when.weekday(), when.hour)
+            sums[k] = sums.get(k, 0) + float(v)
+            counts[k] = counts.get(k, 0) + 1
+    if not sums or not followers:
+        grid = {(wd, h): DEFAULT_CURVE.get(h, 0.1) for wd in range(7) for h in range(24)}
+        return grid, 0
+    grid = {k: min(1.0, (sums[k] / counts[k]) / followers) for k in sums}
+    return grid, len(insights)
+
+
+def plan_autopilot(reels, social, grid, now=None):
+    """Give every unlocked auto reel in the stack a slot. Fixed reels keep their time.
+
+    Returns {reel_id: {"slotAt": iso, "pct": float}}.
+    """
+    now = now or now_ist()
+    start_h, end_h = int(social.get("windowStart", 18)), int(social.get("windowEnd", 22))
+    per_day = int(social.get("reelsPerDay", 1))
+    gap = int(social.get("minGapHours", 3))
+    days_ok = set(social.get("autopilotDays", WEEKDAYS))
+    taken = {}  # date -> [hours]
+    for r in reels:
+        at = parse_iso(r.get("fixedAt")) if r.get("mode") == "fixed" else None
+        if r.get("mode") == "auto" and r.get("lockedAt") and r.get("slotAt"):
+            at = parse_iso(r["slotAt"])
+        if at:
+            taken.setdefault(at.date(), []).append(at.hour + at.minute / 60)
+    out = {}
+    queue = [r for r in sorted(reels, key=lambda x: x.get("order", 0))
+             if r.get("mode", "auto") == "auto" and not r.get("lockedAt")]
+    day = now.date()
+    guard = 0
+    while queue and guard < 120:
+        guard += 1
+        if WEEKDAYS[day.weekday()] in days_ok and len(taken.get(day, [])) < per_day:
+            hours = sorted(range(start_h, end_h), key=lambda h: -grid.get((day.weekday(), h), 0))
+            for h in hours:
+                slot = dt.datetime.combine(day, dt.time(h), tzinfo=IST)
+                if slot < now + dt.timedelta(minutes=30):
+                    continue
+                if any(abs(h - t) < gap for t in taken.get(day, [])):
+                    continue
+                r = queue.pop(0)
+                out[r["id"]] = {"slotAt": iso(slot), "pct": round(grid.get((day.weekday(), h), 0) * 100)}
+                taken.setdefault(day, []).append(h)
+                break
+            else:
+                day += dt.timedelta(days=1)
+            continue
+        day += dt.timedelta(days=1)
+    return out
+
+
+# ---------- data access ----------
+
+def list_reels(status=None):
+    items = [db.strip(i) for i in db.query("REEL")]
+    if status:
+        wanted = set(status.split(","))
+        items = [i for i in items if i.get("status") in wanted]
+    return sorted(items, key=lambda r: (r.get("order", 0), r.get("createdAt", "")))
+
+
+def get_reel(rid):
+    r = db.get("REEL", rid)
+    if not r:
+        raise ApiError(404, "Reel not found")
+    return db.strip(r)
+
+
+def save_reel(r):
+    r["updatedAt"] = iso(now_ist())
+    return db.strip(db.put("REEL", r["id"], {k: v for k, v in r.items() if k not in ("pk", "sk")}))
+
+
+def stack(reels=None):
+    reels = reels if reels is not None else list_reels()
+    return [r for r in reels if r.get("status") == "approved"]
+
+
+def replan(social, grid, now=None):
+    reels = list_reels()
+    st = stack(reels)
+    slots = plan_autopilot(st, social, grid, now)
+    for r in st:
+        if r.get("mode", "auto") != "auto" or r.get("lockedAt"):
+            continue
+        s = slots.get(r["id"])
+        if s and (r.get("slotAt") != s["slotAt"] or r.get("slotPct") != s["pct"]):
+            r["slotAt"], r["slotPct"] = s["slotAt"], s["pct"]
+            save_reel(r)
+        elif not s and r.get("slotAt"):
+            r["slotAt"] = None
+            save_reel(r)
+    return slots
+
+
+def due_at(r):
+    mode = r.get("mode", "auto")
+    if mode == "now":
+        return parse_iso(r.get("approvedAt")) or now_ist()
+    if mode == "fixed":
+        return parse_iso(r.get("fixedAt"))
+    return parse_iso(r.get("slotAt")) if r.get("lockedAt") else None
+
+
+# ---------- publishing ----------
+
+def caption_text(r):
+    return (r.get("caption") or "").strip()
+
+
+def begin_publish(r):
+    r["status"] = "publishing"
+    r["steps"] = {"ig": {"state": "todo"}}
+    p = r.get("platforms") or {}
+    if p.get("story"):
+        r["steps"]["story"] = {"state": "todo"}
+    if p.get("facebook"):
+        r["steps"]["fb"] = {"state": "todo"}
+    if p.get("youtube"):
+        r["steps"]["yt"] = {"state": "todo"}
+    r["attempts"] = 0
+    return save_reel(r)
+
+
+def advance(r, app_cfg, social):
+    """Move one publishing reel forward. Safe to call repeatedly."""
+    ig_id = app_cfg["meta"]["igUserId"]
+    page_id = app_cfg["meta"]["pageId"]
+    key = r["videoKey"]
+    steps = r["steps"]
+    try:
+        ig = steps["ig"]
+        if ig["state"] == "todo":
+            ig["container"] = meta.create_reel_container(
+                ig_id, download_url(key, 7200), caption_text(r),
+                share_to_feed=(r.get("platforms") or {}).get("shareToFeed", True),
+                cover_url=download_url(r["coverKey"], 7200) if r.get("coverKey") else None,
+                thumb_offset_ms=r.get("coverOffsetMs"), collaborators=r.get("collaborators"),
+                location_id=r.get("locationId"))
+            ig["state"] = "processing"
+        if ig["state"] == "processing":
+            code, detail = meta.container_status(ig["container"])
+            if code == "FINISHED":
+                ig["mediaId"], ig["permalink"] = meta.publish_container(ig_id, ig["container"])
+                ig["state"] = "done"
+                if r.get("firstComment"):
+                    try:
+                        meta.comment(ig["mediaId"], r["firstComment"])
+                    except ApiError:
+                        pass
+            elif code in ("ERROR", "EXPIRED"):
+                raise ApiError(500, f"Instagram couldn't process the video: {detail}")
+        if "story" in steps and ig["state"] == "done":
+            st = steps["story"]
+            if st["state"] == "todo":
+                st["container"] = meta.create_story_container(ig_id, download_url(key, 7200))
+                st["state"] = "processing"
+            if st["state"] == "processing":
+                code, detail = meta.container_status(st["container"])
+                if code == "FINISHED":
+                    st["mediaId"], _ = meta.publish_container(ig_id, st["container"])
+                    st["state"] = "done"
+                elif code in ("ERROR", "EXPIRED"):
+                    st["state"] = "failed"
+                    st["error"] = detail
+        if "fb" in steps and steps["fb"]["state"] == "todo" and ig["state"] == "done":
+            try:
+                steps["fb"]["videoId"] = meta.publish_facebook_reel(page_id, download_url(key, 7200), caption_text(r))
+                steps["fb"]["state"] = "done"
+            except ApiError as e:
+                steps["fb"]["state"], steps["fb"]["error"] = "failed", e.message
+        if "yt" in steps and steps["yt"]["state"] == "todo" and ig["state"] == "done":
+            client_id = app_cfg.get("googleClientId")
+            if not (youtube.configured(client_id) and youtube.connected()):
+                steps["yt"]["state"], steps["yt"]["error"] = "skipped", "YouTube not connected"
+            else:
+                try:
+                    size = head(key)["ContentLength"]
+                    title = r.get("ytTitle") or (r.get("title") or "AADYA") + " #Shorts"
+                    steps["yt"]["videoId"] = youtube.upload(client_id, s3(), BUCKET, key, size, title,
+                                                            caption_text(r), social.get("youtubePrivacy", "public"))
+                    steps["yt"]["state"] = "done"
+                except ApiError as e:
+                    steps["yt"]["state"], steps["yt"]["error"] = "failed", e.message
+        pending = [k for k, v in steps.items() if v["state"] in ("todo", "processing")]
+        if not pending:
+            r["status"] = "published"
+            r["publishedAt"] = iso(now_ist())
+            r["permalink"] = ig.get("permalink")
+            r["lastPostedAt"] = r["publishedAt"]
+        save_reel(r)
+        return r
+    except ApiError as e:
+        r["attempts"] = int(r.get("attempts", 0)) + 1
+        r["lastError"] = e.message
+        if r["attempts"] >= 3:
+            r["status"] = "failed"
+        save_reel(r)
+        return r
+
+
+def notify(app_cfg, kind, params, numbers=None):
+    tpl = (app_cfg.get("wati") or {}).get(f"{kind}Template")
+    nums = numbers if numbers is not None else app_cfg.get("alertNumbers", [])
+    return [wati.send_template(n, tpl, params) for n in nums if n]
+
+
+def quick_refresh_ok(r, now=None):
+    now = now or now_ist()
+    last = parse_iso(r.get("lastPostedAt") or r.get("publishedAt"))
+    if r.get("status") != "published" or not last:
+        return False, "Not published yet"
+    if int(r.get("reposts", 0)) >= 2:
+        return False, "Already reposted twice"
+    if now - last < dt.timedelta(weeks=6):
+        return False, f"Last posted {(now - last).days} days ago; wait until 6 weeks"
+    return True, ""
+
+
+def make_refresh_copy(r):
+    copy = {k: v for k, v in r.items() if k not in ("steps", "publishedAt", "permalink", "lockedAt", "slotAt",
+                                                     "attempts", "lastError", "stats")}
+    copy["id"] = new_id("r_")
+    copy["status"] = "approved"
+    copy["mode"] = "auto"
+    copy["refreshOf"] = r["id"]
+    copy["caption"] = "Back in stock ✨\n" + caption_text(r)
+    copy["createdAt"] = iso(now_ist())
+    copy["order"] = max([x.get("order", 0) for x in stack()] + [0]) + 1
+    r["reposts"] = int(r.get("reposts", 0)) + 1
+    save_reel(r)
+    return save_reel(copy)

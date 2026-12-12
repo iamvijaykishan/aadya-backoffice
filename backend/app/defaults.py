@@ -1,0 +1,81 @@
+"""First-run data for AADYA. Everything here is editable in the app afterwards."""
+
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+SITES = [
+    {"id": "TS", "name": "Temple Street, Tripunithura", "short": "Temple Street",
+     "hours": {d: ["09:30", "19:30"] for d in WEEKDAYS[:6]}},
+    {"id": "PN", "name": "Ponnurunni", "short": "Ponnurunni",
+     "hours": {d: ["09:30", "20:00"] for d in WEEKDAYS[:6]}},
+    {"id": "WH", "name": "Warehouse, Tripunithura", "short": "Warehouse",
+     "hours": {d: ["09:30", "19:30"] for d in WEEKDAYS[:6]}},
+]
+
+STAFF = [
+    {"id": "anjali", "name": "Anjali", "role": "Senior, sales", "home": "TS", "fixedSite": True,
+     "canWork": ["TS"], "phone": "", "lang": "ml", "active": True, "order": 1},
+    {"id": "priya", "name": "Priya", "role": "Sales and alterations", "home": "TS", "fixedSite": False,
+     "canWork": ["TS", "PN"], "phone": "", "lang": "ml", "active": True, "order": 2,
+     "note": "Best AADYA product knowledge"},
+    {"id": "anjitha", "name": "Anjitha", "role": "Sales", "home": "TS", "fixedSite": False,
+     "canWork": ["TS", "PN"], "phone": "", "lang": "ml", "active": True, "order": 3},
+    {"id": "arsha", "name": "Arsha", "role": "Back office", "home": "WH", "fixedSite": True,
+     "canWork": ["WH"], "phone": "", "lang": "ml", "active": True, "order": 4},
+    {"id": "raji", "name": "Raji", "role": "Sales", "home": "PN", "fixedSite": False,
+     "canWork": ["PN", "TS"], "phone": "", "lang": "ml", "active": True, "order": 5},
+    {"id": "sangamitra", "name": "Sangamitra", "role": "Sales (experienced)", "home": "PN", "fixedSite": False,
+     "canWork": ["PN", "TS"], "phone": "", "lang": "ml", "active": True, "order": 6},
+]
+
+RULES = {
+    "dayTypes": {
+        "normal": {"label": "Normal", "min": {"TS": 2, "PN": 2, "WH": 1}},
+        "quiet": {"label": "Quiet", "min": {"TS": 2, "PN": 2, "WH": 1}},
+        "busy": {"label": "Busy", "min": {"TS": 3, "PN": 3, "WH": 1}},
+        "festive": {"label": "Festive season", "min": {"TS": 3, "PN": 3, "WH": 1}},
+        "sale": {"label": "Sale", "min": {"TS": 3, "PN": 3, "WH": 1}},
+        "openSunday": {"label": "Open Sunday", "min": {"TS": 2, "PN": 2, "WH": 0}},
+        "closed": {"label": "Closed", "min": {"TS": 0, "PN": 0, "WH": 0}},
+    },
+    "sundayOff": True,
+    "quietWeekdays": ["mon", "tue", "wed"],
+    "compOffWithinDays": 14,
+    "travel": [
+        {"a": "TS", "b": "PN", "cost": 400},
+        {"a": "WH", "b": "PN", "cost": 400},
+        {"a": "TS", "b": "WH", "cost": 0},
+    ],
+    "defaultTravelCost": 400,
+}
+
+SOCIAL = {
+    "windowStart": 18,
+    "windowEnd": 22,
+    "reelsPerDay": 1,
+    "minGapHours": 3,
+    "lockHour": 12,
+    "autopilotDays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    "lowStackDays": 5,
+    "defaults": {"facebook": True, "shareToFeed": True, "story": True, "youtube": True},
+    "hashtagGroups": [
+        {"name": "Blouses", "tags": "#readymadeblouse #stretchfitblouse #blousedesigns #aadya #kochi"},
+        {"name": "Sarees", "tags": "#saree #sareelove #kanchicotton #aadya #kerala"},
+    ],
+    "captionNever": ["India's biggest", "cheapest", "guaranteed"],
+    "captionAlways": "Shop at goaadya.com or visit AADYA, Tripunithura",
+    "editorLinkDays": 30,
+    "youtubePrivacy": "public",
+}
+
+APP = {
+    "appName": "AADYA",
+    "publicUrl": "",
+    "logoUrl": "/brand/logo.png",
+    "googleClientId": "",
+    "allowedEmails": ["aadyatrends4u@gmail.com"],
+    "alertNumbers": [],
+    "alertEmail": "aadyatrends4u@gmail.com",
+    "editorNumber": "",
+    "wati": {"rosterTemplate": "", "alertTemplate": "", "editorTemplate": "", "lang": "en"},
+    "meta": {"igUserId": "17841462352334185", "pageId": "104456315514006", "igUsername": "gotoaadya"},
+}

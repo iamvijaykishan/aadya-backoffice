@@ -1,0 +1,379 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AADYA back office - rostering and social media publishing (Mumbai, serverless)
+
+Parameters:
+  CodeBucket:
+    Type: String
+    Default: aadya-backoffice-code-648446865833
+  CodeKey:
+    Type: String
+    Description: S3 key of the backend zip (changes on every deploy)
+  MetaSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:ap-south-1:648446865833:secret:aadya/meta/publisher-token-kpdofW
+  OriginSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+    Description: Shared secret CloudFront sends to the API so it can't be called directly
+
+Resources:
+  DataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: aadya-backoffice
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      SSESpecification: { SSEEnabled: true }
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub aadya-backoffice-media-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT, GET, HEAD]
+            AllowedOrigins: ['*']
+            AllowedHeaders: ['*']
+            ExposedHeaders: [ETag]
+            MaxAge: 3600
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 }
+          - Id: cheaper-storage-after-30-days
+            Status: Enabled
+            Transitions:
+              - { StorageClass: STANDARD_IA, TransitionInDays: 30 }
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub aadya-backoffice-web-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${WebBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+  SessionSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/app/session
+      Description: Key that signs AADYA back-office sign-in cookies
+      GenerateSecretString:
+        SecretStringTemplate: '{}'
+        GenerateStringKey: key
+        PasswordLength: 48
+        ExcludePunctuation: true
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  GoogleSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/google/oauth
+      Description: 'Google OAuth client secret (paste) and YouTube refresh token (set by the app)'
+      SecretString: '{"client_secret":"","refresh_token":""}'
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  WatiSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/wati
+      Description: 'Wati API endpoint and token for WhatsApp messages'
+      SecretString: '{"endpoint":"","token":""}'
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  AiSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/anthropic
+      Description: 'Optional Anthropic API key for Write with AI captions'
+      SecretString: '{"api_key":""}'
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: aadya-backoffice-app
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/aadya-backoffice-*
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:UpdateItem]
+                Resource: !GetAtt DataTable.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub ${MediaBucket.Arn}/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt MediaBucket.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref MetaSecretArn, !Ref SessionSecret, !Ref GoogleSecret, !Ref WatiSecret, !Ref AiSecret]
+              - Effect: Allow
+                Action: secretsmanager:PutSecretValue
+                Resource: !Ref GoogleSecret
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: aadya-backoffice-api
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: app.api.handler
+      MemorySize: 512
+      Timeout: 29
+      Role: !GetAtt AppRole.Arn
+      Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
+      Environment:
+        Variables:
+          TABLE: !Ref DataTable
+          MEDIA_BUCKET: !Ref MediaBucket
+          META_SECRET: !Ref MetaSecretArn
+          SESSION_SECRET: !Ref SessionSecret
+          GOOGLE_SECRET: !Ref GoogleSecret
+          WATI_SECRET: !Ref WatiSecret
+          AI_SECRET: !Ref AiSecret
+          ORIGIN_SECRET: !Ref OriginSecret
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/aadya-backoffice-api
+      RetentionInDays: 30
+
+  ApiUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !Ref ApiFunction
+      AuthType: NONE
+
+  ApiUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  TickFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: aadya-backoffice-tick
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: app.jobs.tick_handler
+      MemorySize: 1024
+      Timeout: 600
+      ReservedConcurrentExecutions: 1
+      Role: !GetAtt AppRole.Arn
+      Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
+      Environment:
+        Variables:
+          TABLE: !Ref DataTable
+          MEDIA_BUCKET: !Ref MediaBucket
+          META_SECRET: !Ref MetaSecretArn
+          SESSION_SECRET: !Ref SessionSecret
+          GOOGLE_SECRET: !Ref GoogleSecret
+          WATI_SECRET: !Ref WatiSecret
+          AI_SECRET: !Ref AiSecret
+          ORIGIN_SECRET: !Ref OriginSecret
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  TickLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/aadya-backoffice-tick
+      RetentionInDays: 30
+
+  NightlyFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: aadya-backoffice-nightly
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: app.jobs.nightly_handler
+      MemorySize: 256
+      Timeout: 300
+      Role: !GetAtt AppRole.Arn
+      Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
+      Environment:
+        Variables:
+          TABLE: !Ref DataTable
+          MEDIA_BUCKET: !Ref MediaBucket
+          META_SECRET: !Ref MetaSecretArn
+          SESSION_SECRET: !Ref SessionSecret
+          GOOGLE_SECRET: !Ref GoogleSecret
+          WATI_SECRET: !Ref WatiSecret
+          AI_SECRET: !Ref AiSecret
+          ORIGIN_SECRET: !Ref OriginSecret
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  NightlyLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/aadya-backoffice-nightly
+      RetentionInDays: 30
+
+  TickRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: aadya-backoffice-tick
+      ScheduleExpression: rate(5 minutes)
+      Targets: [{ Id: tick, Arn: !GetAtt TickFunction.Arn }]
+
+  TickPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref TickFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt TickRule.Arn
+
+  NightlyRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: aadya-backoffice-nightly
+      Description: 02:00 IST every day
+      ScheduleExpression: cron(30 20 * * ? *)
+      Targets: [{ Id: nightly, Arn: !GetAtt NightlyFunction.Arn }]
+
+  NightlyPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref NightlyFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt NightlyRule.Arn
+
+  WebOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: aadya-backoffice-web
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SpaRewrite:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: aadya-backoffice-spa
+      AutoPublish: true
+      FunctionConfig: { Comment: Serve index.html for app routes, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var r = event.request;
+          if (r.uri.indexOf('.') === -1) { r.uri = '/index.html'; }
+          return r;
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: AADYA back office
+        PriceClass: PriceClass_200
+        HttpVersion: http2and3
+        DefaultRootObject: index.html
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOAC.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+          - Id: api
+            DomainName: !Select [2, !Split ['/', !GetAtt ApiUrl.FunctionUrl]]
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+            OriginCustomHeaders:
+              - { HeaderName: X-Origin-Verify, HeaderValue: !Ref OriginSecret }
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+          FunctionAssociations:
+            - { EventType: viewer-request, FunctionARN: !GetAtt SpaRewrite.FunctionMetadata.FunctionARN }
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+Outputs:
+  AppUrl:
+    Value: !Sub https://${Distribution.DomainName}
+  DistributionId:
+    Value: !Ref Distribution
+  WebBucketName:
+    Value: !Ref WebBucket
+  MediaBucketName:
+    Value: !Ref MediaBucket
+  TableName:
+    Value: !Ref DataTable

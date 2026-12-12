@@ -1,0 +1,172 @@
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { api, fmtTime, putFile } from '../api.js'
+import { useT } from '../i18n.jsx'
+import { Loading, Modal, Tabs, useAction, useApi } from '../ui.jsx'
+
+export function SocialTabs() {
+  const { t } = useT()
+  return <Tabs items={[['/social', t('pipeline')], ['/social/calendar', t('socialCalendar')], ['/social/queue', t('queue')], ['/social/library', t('library')], ['/social/settings', t('settings')]]} />
+}
+
+export function SocialHead({ sub, onUpload }) {
+  const { t } = useT()
+  return (
+    <div className="head">
+      <div><h1>Social Media Publisher</h1>{sub && <div className="sub">{sub}</div>}</div>
+      {onUpload && <button className="primary" onClick={onUpload}>{t('upload')}</button>}
+    </div>
+  )
+}
+
+export const REASONS = ['Audio or music', 'Cut or pacing', 'Text or spelling', 'Colour or lighting', 'Wrong product', 'Too long', 'Cover frame']
+
+export function RejectModal({ reel, onClose, onDone }) {
+  const { t } = useT()
+  const [reasons, setReasons] = useState([])
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  const [run, busy] = useAction()
+  const send = () => {
+    if (!reasons.length && !note.trim()) { setErr('Pick a reason or write a note for the editor'); return }
+    run(async () => { await api(`/reels/${reel.id}/reject`, { method: 'POST', body: { reasons, note } }); onDone() }, 'Sent back to the editor')
+  }
+  return (
+    <Modal title={`${t('reject')}: ${reel.title}`} onClose={onClose}>
+      <div className="row">{REASONS.map((r) => (
+        <button key={r} type="button" className={'sm' + (reasons.includes(r) ? ' primary' : '')} aria-pressed={reasons.includes(r)}
+          onClick={() => { setErr(''); setReasons(reasons.includes(r) ? reasons.filter((x) => x !== r) : [...reasons, r]) }}>{r}</button>
+      ))}</div>
+      <label className="field">Note for the editor<textarea value={note} placeholder="Music is too loud over the price at 0:08" onChange={(e) => { setErr(''); setNote(e.target.value) }} /></label>
+      {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}><button onClick={onClose}>{t('cancel')}</button><button className="primary" disabled={busy} onClick={send}>Send to editor</button></div>
+    </Modal>
+  )
+}
+
+export function UploadModal({ onClose, onDone, endpoint = '/reels/upload-url', confirm = (id) => `/reels/${id}/confirm`, reelId, raw = api }) {
+  const [file, setFile] = useState(null)
+  const [title, setTitle] = useState('')
+  const [pct, setPct] = useState(0)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
+    if (!file) { setErr('Choose a video first'); return }
+    if (file.size > 300 * 1024 * 1024) { setErr('Instagram reels must be under 300 MB'); return }
+    setBusy(true); setErr('')
+    try {
+      const u = await raw(endpoint, { method: 'POST', body: { filename: file.name, size: file.size, contentType: file.type || 'video/mp4', title: title || undefined, reelId } })
+      await putFile(u.url, file, setPct)
+      await raw(confirm(u.id), { method: 'POST', body: { id: u.id, key: u.key, version: u.version } })
+      onDone()
+    } catch (e) { setErr(e.message) }
+    setBusy(false)
+  }
+  return (
+    <Modal title={reelId ? 'Upload fixed version' : 'Upload a reel'} onClose={busy ? () => {} : onClose}>
+      <label className="field">Video (MP4, vertical 9:16, under 300 MB)<input type="file" accept="video/mp4,video/quicktime" onChange={(e) => { setErr(''); setFile(e.target.files[0]) }} /></label>
+      {!reelId && <label className="field">Product name (optional)<input value={title} placeholder="Kaajal Ajrak StretchFit blouse" onChange={(e) => setTitle(e.target.value)} /></label>}
+      {busy && <div className="bar" aria-label={`Uploading ${pct}%`}><span style={{ width: pct + '%' }} /></div>}
+      {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}><button disabled={busy} onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={go}>{busy ? `Uploading ${pct}%` : 'Upload'}</button></div>
+    </Modal>
+  )
+}
+
+function Player({ id }) {
+  const [src, setSrc] = useState(null)
+  if (!src) return <button className="sm" onClick={async () => setSrc((await api(`/reels/${id}/download`)).stream)}>▶ Play</button>
+  return <video src={src} controls playsInline autoPlay muted />
+}
+
+export default function Pipeline() {
+  const { t } = useT()
+  const nav = useNavigate()
+  const reels = useApi('/reels')
+  const [run, busy] = useAction()
+  const [upload, setUpload] = useState(false)
+  const [rejecting, setRejecting] = useState(null)
+
+  const list = reels.data || []
+  const by = (s) => list.filter((r) => s.includes(r.status))
+  const stack = by(['approved']).sort((a, b) => (a.order || 0) - (b.order || 0))
+  const move = (i, d) => {
+    const ids = stack.map((r) => r.id)
+    const j = i + d
+    if (j < 0 || j >= ids.length) return
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    run(async () => { await api('/reels/reorder', { method: 'POST', body: { ids } }); reels.reload() })
+  }
+  const approve = (r) => run(async () => { await api(`/reels/${r.id}/approve`, { method: 'POST' }); reels.reload() }, 'Approved and added to the stack')
+
+  const published = by(['published', 'publishing', 'failed']).sort((a, b) => (b.publishedAt || b.updatedAt || '').localeCompare(a.publishedAt || a.updatedAt || '')).slice(0, 12)
+  return (
+    <>
+      <SocialHead sub={`${by(['review']).length} to review · ${stack.length} approved · ${by(['rejected']).length} with editor`} onUpload={() => setUpload(true)} />
+      <SocialTabs />
+      {!reels.data ? <Loading error={reels.error} /> : (
+        <div className="kanban">
+          <section className="col" aria-label={t('inReview')}>
+            <div className="ch"><span>{t('inReview')}</span><span className="badge">{by(['review']).length}</span></div>
+            {by(['review']).map((r) => (
+              <div key={r.id} className="reel">
+                <div className="row between"><strong>{r.title}</strong><span className="badge">v{r.version || 1}</span></div>
+                <Player id={r.id} />
+                <div className="small muted">{[r.code, r.price && '₹' + r.price].filter(Boolean).join(' · ') || 'No details yet'}</div>
+                <div className="row">
+                  <button className="sm primary" disabled={busy} onClick={() => approve(r)}>{t('approve')}</button>
+                  <button className="sm" onClick={() => setRejecting(r)}>{t('reject')}</button>
+                  <Link className="btn sm" style={{ minHeight: 30, fontSize: 12 }} to={'/social/reel/' + r.id}>Details</Link>
+                </div>
+              </div>
+            ))}
+            {!by(['review']).length && <div className="small muted" style={{ padding: 6 }}>Nothing waiting.</div>}
+          </section>
+          <section className="col" aria-label={t('rejected')}>
+            <div className="ch"><span>{t('rejected')}</span><span className="badge">{by(['rejected']).length}</span></div>
+            {by(['rejected']).map((r) => (
+              <div key={r.id} className="reel">
+                <strong>{r.title}</strong>
+                <div className="row">{(r.rejectReasons || []).map((x) => <span key={x} className="badge warn">{x}</span>)}</div>
+                {r.rejectNote && <div className="small">{r.rejectNote}</div>}
+                <div className="small muted">Sent {fmtTime(r.rejectedAt)}</div>
+              </div>
+            ))}
+          </section>
+          <section className="col" aria-label={t('approved')}>
+            <div className="ch"><span>{t('approved')}</span><span className="badge">{stack.length}</span></div>
+            {stack.map((r, i) => (
+              <div key={r.id} className="reel" style={{ cursor: 'pointer' }} onClick={() => nav('/social/reel/' + r.id)}>
+                <div className="row between"><strong>#{i + 1} {r.title}</strong>
+                  <span className="row" onClick={(e) => e.stopPropagation()}>
+                    <button className="ghost sm" aria-label="Move up" disabled={busy || i === 0} onClick={() => move(i, -1)}>↑</button>
+                    <button className="ghost sm" aria-label="Move down" disabled={busy || i === stack.length - 1} onClick={() => move(i, 1)}>↓</button>
+                  </span></div>
+                <div className="small">
+                  {r.mode === 'fixed' ? <span className="badge solid">Fixed · {fmtTime(r.fixedAt)}</span>
+                    : r.mode === 'now' ? <span className="badge solid">Posting now</span>
+                    : r.slotAt ? <span className="badge teal">{r.lockedAt ? 'Locked' : 'Auto'} · {fmtTime(r.slotAt)}{r.slotPct ? ` · ${r.slotPct}%` : ''}</span>
+                    : <span className="badge">Waiting for a slot</span>}
+                </div>
+              </div>
+            ))}
+            {!stack.length && <div className="small muted" style={{ padding: 6 }}>Approve reels to fill the stack.</div>}
+          </section>
+          <section className="col" aria-label={t('published')}>
+            <div className="ch"><span>{t('published')}</span><span className="badge">{by(['published']).length}</span></div>
+            {published.map((r) => (
+              <Link key={r.id} to={'/social/reel/' + r.id} className="reel" style={{ textDecoration: 'none', color: 'inherit' }}>
+                <div className="row between"><strong>{r.title}</strong>
+                  <span className={'badge ' + (r.status === 'published' ? 'teal' : r.status === 'failed' ? 'danger' : 'warn')}>{r.status === 'published' ? 'Done' : r.status === 'failed' ? 'Failed' : 'Posting…'}</span></div>
+                <div className="small muted">{fmtTime(r.publishedAt || r.updatedAt)}</div>
+                {r.stats && <div className="small num">{r.stats.views ?? '–'} views · {r.stats.likes ?? '–'} likes · {r.stats.saved ?? '–'} saves</div>}
+              </Link>
+            ))}
+          </section>
+        </div>
+      )}
+      {upload && <UploadModal onClose={() => setUpload(false)} onDone={() => { setUpload(false); reels.reload() }} />}
+      {rejecting && <RejectModal reel={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); reels.reload() }} />}
+    </>
+  )
+}

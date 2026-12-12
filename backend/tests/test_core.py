@@ -1,0 +1,246 @@
+import datetime as dt
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("TABLE", "test")
+os.environ.setdefault("MEDIA_BUCKET", "test-bucket")
+
+from app import defaults, roster, social  # noqa: E402
+from app.util import IST  # noqa: E402
+
+MON = dt.date(2026, 12, 14)
+
+
+class RosterTests(unittest.TestCase):
+    def gen(self, **kw):
+        return roster.generate(MON, defaults.STAFF, defaults.SITES, defaults.RULES, **kw)
+
+    def test_normal_week_meets_minimums_without_moves(self):
+        plan = self.gen()
+        self.assertEqual(plan["warnings"], [])
+        self.assertEqual(plan["travelCost"], 0)
+        sat = plan["days"]["2026-12-19"]["sites"]
+        self.assertEqual(len(sat["TS"]), 3)
+        self.assertEqual(len(sat["PN"]), 2)
+        self.assertEqual(sat["WH"], ["arsha"])
+        self.assertEqual(plan["days"]["2026-12-20"]["sites"], {})  # Sunday closed
+
+    def test_leave_at_ponnurunni_pulls_cover_from_temple_street(self):
+        plan = self.gen(leaves=[{"staffId": "raji", "from": "2026-12-15", "to": "2026-12-15"}])
+        tue = plan["days"]["2026-12-15"]
+        self.assertEqual(len(tue["sites"]["PN"]), 2)
+        self.assertNotIn("anjali", tue["sites"]["PN"])  # fixed site
+        self.assertEqual(plan["travelCost"], 400)
+        self.assertEqual(tue["off"]["raji"], "leave")
+
+    def test_shortage_is_reported(self):
+        lv = [{"staffId": p, "from": "2026-12-16", "to": "2026-12-16"} for p in ("raji", "sangamitra", "priya")]
+        plan = self.gen(leaves=lv)
+        self.assertTrue(any(w["date"] == "2026-12-16" for w in plan["warnings"]))
+
+    def test_open_sunday_and_festive(self):
+        marks = {"2026-12-20#ALL": "openSunday", "2026-12-19#ALL": "festive"}
+        plan = self.gen(day_marks=marks)
+        sun = plan["days"]["2026-12-20"]
+        self.assertEqual(len(sun["sites"]["TS"]), 2)
+        self.assertNotIn("WH", sun["sites"])
+        self.assertTrue(plan["sundayWorkers"])
+        sat = plan["days"]["2026-12-19"]
+        self.assertTrue(any(w["date"] == "2026-12-19" for w in plan["warnings"]))  # 3+3 needed, 5 sales staff
+
+    def test_pinned_choice_is_kept(self):
+        plan = self.gen(pinned={"2026-12-17": {"priya": "PN"}})
+        self.assertIn("priya", plan["days"]["2026-12-17"]["sites"]["PN"])
+
+    def test_travel_cost_configurable(self):
+        rules = json.loads(json.dumps(defaults.RULES))
+        rules["travel"][0]["cost"] = 250
+        plan = roster.generate(MON, defaults.STAFF, defaults.SITES, rules,
+                               leaves=[{"staffId": "raji", "from": "2026-12-15", "to": "2026-12-15"}])
+        self.assertEqual(plan["travelCost"], 250)
+
+    def test_messages(self):
+        plan = self.gen(leaves=[{"staffId": "raji", "from": "2026-12-15", "to": "2026-12-15"}])
+        msgs = roster.staff_messages(plan, defaults.STAFF, defaults.SITES)
+        self.assertIn("Tue 15 Dec: Leave", msgs["raji"])
+
+
+class AutopilotTests(unittest.TestCase):
+    def test_plan_spreads_one_per_day_at_best_hour(self):
+        grid, _ = social.best_times([], None)
+        reels = [{"id": f"r{i}", "status": "approved", "mode": "auto", "order": i} for i in range(3)]
+        now = dt.datetime(2026, 12, 14, 10, 0, tzinfo=IST)
+        out = social.plan_autopilot(reels, defaults.SOCIAL, grid, now)
+        self.assertEqual(out["r0"]["slotAt"], "2026-12-14T19:00:00+05:30")
+        self.assertEqual(out["r1"]["slotAt"], "2026-12-15T19:00:00+05:30")
+        self.assertEqual(out["r2"]["slotAt"], "2026-12-16T19:00:00+05:30")
+
+    def test_fixed_reel_takes_the_day(self):
+        grid, _ = social.best_times([], None)
+        reels = [{"id": "f", "status": "approved", "mode": "fixed", "fixedAt": "2026-12-14T20:00:00+05:30", "order": 1},
+                 {"id": "a", "status": "approved", "mode": "auto", "order": 2}]
+        now = dt.datetime(2026, 12, 14, 10, 0, tzinfo=IST)
+        out = social.plan_autopilot(reels, defaults.SOCIAL, grid, now)
+        self.assertEqual(out["a"]["slotAt"][:10], "2026-12-15")
+
+    def test_late_in_day_moves_to_tomorrow(self):
+        grid, _ = social.best_times([], None)
+        now = dt.datetime(2026, 12, 14, 21, 45, tzinfo=IST)
+        out = social.plan_autopilot([{"id": "a", "status": "approved", "mode": "auto"}], defaults.SOCIAL, grid, now)
+        self.assertEqual(out["a"]["slotAt"][:10], "2026-12-15")
+
+    def test_best_times_from_insights(self):
+        data = [{"end_time": "2026-12-10T08:00:00+0000", "value": {"6": 900, "7": 100}}]
+        grid, n = social.best_times(data, 1000)
+        self.assertEqual(n, 1)
+        # 06:00 PT on 9 Dec + 13h30 -> 19:30 IST 9 Dec (Wednesday)
+        self.assertAlmostEqual(grid[(2, 19)], 0.9)
+
+    def test_quick_refresh_rules(self):
+        now = dt.datetime(2026, 12, 14, 10, tzinfo=IST)
+        r = {"status": "published", "publishedAt": "2026-10-01T19:00:00+05:30", "reposts": 0}
+        self.assertTrue(social.quick_refresh_ok(r, now)[0])
+        r["reposts"] = 2
+        self.assertFalse(social.quick_refresh_ok(r, now)[0])
+        r = {"status": "published", "publishedAt": "2026-12-01T19:00:00+05:30"}
+        self.assertFalse(social.quick_refresh_ok(r, now)[0])
+
+
+class FakeTable:
+    def __init__(self):
+        self.items = {}
+
+    def get_item(self, Key):
+        it = self.items.get((Key["pk"], Key["sk"]))
+        return {"Item": dict(it)} if it else {}
+
+    def put_item(self, Item):
+        self.items[(Item["pk"], Item["sk"])] = dict(Item)
+
+    def delete_item(self, Key):
+        self.items.pop((Key["pk"], Key["sk"]), None)
+
+    def query(self, KeyConditionExpression, **_):
+        exp = KeyConditionExpression
+        vals = self._flatten(exp)
+        pk = vals["pk"]
+        out = [dict(v) for (p, s), v in sorted(self.items.items()) if p == pk and self._sk_ok(s, vals)]
+        return {"Items": out}
+
+    def _flatten(self, exp, acc=None):
+        acc = acc if acc is not None else {}
+        name = type(exp).__name__
+        if name == "And":
+            for e in exp._values:
+                self._flatten(e, acc)
+        else:
+            key = exp._values[0].name
+            if name == "Equals":
+                acc[key] = exp._values[1]
+            elif name == "BeginsWith":
+                acc["begins"] = exp._values[1]
+            elif name == "Between":
+                acc["between"] = (exp._values[1], exp._values[2])
+        return acc
+
+    def _sk_ok(self, s, vals):
+        if "begins" in vals and not s.startswith(vals["begins"]):
+            return False
+        if "between" in vals and not (vals["between"][0] <= s <= vals["between"][1]):
+            return False
+        return True
+
+
+SECRETS = {"session": {"key": "x" * 32}, "meta": {}, "google": {}, "wati": {}, "ai": {}}
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        from app import api, auth, db, secretstore
+        self.api, self.auth = api, auth
+        db._table = FakeTable()
+        self.p = mock.patch.object(secretstore, "get", side_effect=lambda n, f=None: SECRETS[n] if f is None else SECRETS[n].get(f, ""))
+        self.p.start()
+        os.environ.pop("ORIGIN_SECRET", None)
+        from app import config
+        config.ensure_seeded()
+        self.cookie = auth.session_cookie({"email": "aadyatrends4u@gmail.com", "name": "AADYA"}).split(";")[0]
+
+    def tearDown(self):
+        self.p.stop()
+
+    def call(self, method, path, body=None, auth=True, qs=None):
+        ev = {"rawPath": path, "requestContext": {"http": {"method": method}}, "headers": {"host": "x.cloudfront.net"},
+              "queryStringParameters": qs or {}, "body": json.dumps(body) if body is not None else None,
+              "cookies": [self.cookie] if auth else []}
+        r = self.api.handler(ev, None)
+        return r["statusCode"], json.loads(r["body"])
+
+    def test_requires_login(self):
+        st, b = self.call("GET", "/api/staff", auth=False)
+        self.assertEqual(st, 401)
+
+    def test_public_config(self):
+        st, b = self.call("GET", "/api/public-config", auth=False)
+        self.assertEqual(st, 200)
+        self.assertEqual(b["appName"], "AADYA")
+
+    def test_roster_flow(self):
+        st, staff = self.call("GET", "/api/staff")
+        self.assertEqual(len(staff), 6)
+        st, lv = self.call("POST", "/api/leaves", {"staffId": "raji", "from": "2026-12-15"})
+        self.assertEqual(st, 200)
+        st, plan = self.call("GET", "/api/roster/2026-12-16")
+        self.assertEqual(plan["weekStart"], "2026-12-14")
+        self.assertEqual(plan["travelCost"], 400)
+        st, plan = self.call("PUT", "/api/roster/2026-12-14/pin", {"date": "2026-12-17", "staffId": "priya", "site": "PN"})
+        self.assertIn("priya", plan["days"]["2026-12-17"]["sites"]["PN"])
+        st, pub = self.call("POST", "/api/roster/2026-12-14/publish", {"sendWhatsApp": False})
+        self.assertEqual(pub["status"], "published")
+        st, rules = self.call("PUT", "/api/config/rules", {"travel": [{"a": "TS", "b": "PN", "cost": 300}]})
+        self.assertEqual(rules["travel"][0]["cost"], 300)
+
+    def test_day_marks_and_sites(self):
+        st, d = self.call("PUT", "/api/days", {"date": "2026-12-19", "to": "2026-12-20", "type": "festive"})
+        self.assertEqual(len(d), 2)
+        st, ds = self.call("GET", "/api/days", qs={"from": "2026-12-14", "to": "2026-12-20"})
+        self.assertEqual(len(ds), 2)
+
+    def test_reel_pipeline(self):
+        from app import social as soc
+        with mock.patch.object(soc, "upload_url", return_value="https://put"), \
+             mock.patch.object(soc, "head", return_value={"ContentLength": 1000}), \
+             mock.patch.object(soc, "download_url", return_value="https://get"):
+            st, up = self.call("POST", "/api/reels/upload-url", {"filename": "Kaajal.mp4", "size": 1000})
+            rid = up["id"]
+            st, r = self.call("POST", f"/api/reels/{rid}/confirm")
+            self.assertEqual(r["status"], "review")
+            st, r = self.call("PATCH", f"/api/reels/{rid}", {"code": "SFB-1", "price": "900", "link": "goaadya.com/kaajal"})
+            st, r = self.call("POST", f"/api/reels/{rid}/reject", {})
+            self.assertEqual(st, 400)
+            st, r = self.call("POST", f"/api/reels/{rid}/reject", {"reasons": ["Audio"], "note": "Fix music"})
+            self.assertEqual(r["status"], "rejected")
+            st, link = self.call("GET", "/api/editor-link")
+            tok = link["url"].rsplit("/", 1)[1]
+            st, ed = self.call("GET", f"/api/editor/{tok}", auth=False)
+            self.assertEqual(len(ed["rework"]), 1)
+            st, u = self.call("POST", f"/api/editor/{tok}/upload-url", {"reelId": rid}, auth=False)
+            self.assertEqual(u["version"], 2)
+            st, r = self.call("POST", f"/api/editor/{tok}/confirm", {"id": rid, "key": u["key"], "version": 2}, auth=False)
+            self.assertEqual((r["status"], r["version"]), ("review", 2))
+            st, r = self.call("POST", f"/api/reels/{rid}/approve")
+            self.assertEqual(r["status"], "approved")
+            self.assertIn("₹900", r["caption"])
+            self.assertTrue(r.get("slotAt"))
+            st, cal = self.call("GET", "/api/calendar", qs={"from": r["slotAt"][:10], "to": r["slotAt"][:10]})
+            self.assertEqual(len(cal), 1)
+            st, bad = self.call("GET", "/api/editor/nope", auth=False)
+            self.assertEqual(st, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

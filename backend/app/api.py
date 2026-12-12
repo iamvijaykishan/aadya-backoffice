@@ -1,0 +1,713 @@
+"""HTTP API (Lambda function URL behind CloudFront at /api/*)."""
+import datetime as dt
+import hmac
+import os
+import re
+import traceback
+
+from . import auth, captions, config, db, meta, roster, secretstore, social, wati, youtube
+from .http import ApiError
+from .util import HttpError, body_of, iso, monday_of, new_id, now_ist, parse_iso, response, today_ist
+
+ROUTES = []
+
+
+def route(method, pattern, public=False):
+    rx = re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$")
+
+    def deco(fn):
+        ROUTES.append((method, rx, fn, public))
+        return fn
+    return deco
+
+
+def _base_url(event):
+    url = (config.get("app").get("publicUrl") or "").rstrip("/")
+    if url:
+        return url
+    h = event.get("headers") or {}
+    ref = h.get("origin") or h.get("referer") or ""
+    m = re.match(r"(https://[^/]+)", ref)
+    return m.group(1) if m else "https://" + (h.get("host") or "")
+
+
+# ---------------- public ----------------
+
+@route("GET", "/api/public-config", public=True)
+def public_config(ev, **_):
+    app = config.get("app")
+    return {"appName": app["appName"], "logoUrl": app["logoUrl"], "googleClientId": app["googleClientId"]}
+
+
+@route("POST", "/api/auth/google", public=True)
+def login(ev, **_):
+    app = config.get("app")
+    user = auth.verify_google(body_of(ev).get("credential", ""), app["googleClientId"], app["allowedEmails"])
+    config.ensure_seeded()
+    return response(200, {"user": user}, cookies=[auth.session_cookie(user)])
+
+
+@route("POST", "/api/auth/logout", public=True)
+def logout(ev, **_):
+    return response(200, {"ok": True}, cookies=[auth.clear_cookie()])
+
+
+@route("GET", "/api/me", public=True)
+def me(ev, **_):
+    u = auth.user_from_event(ev)
+    return {"user": u}
+
+
+# ---------------- config & connections ----------------
+
+@route("GET", "/api/config")
+def get_config(ev, **_):
+    return {"app": config.get("app"), "rules": config.get("rules"), "social": config.get("social")}
+
+
+@route("PUT", "/api/config/{name}")
+def put_config(ev, name, **_):
+    if name not in ("app", "rules", "social"):
+        raise HttpError(404, "Unknown settings section")
+    data = body_of(ev)
+    if name == "app" and "allowedEmails" in data and not data["allowedEmails"]:
+        raise HttpError(400, "Keep at least one allowed email")
+    out = config.put(name, data)
+    if name == "social":
+        _replan()
+    return out
+
+
+@route("GET", "/api/connections")
+def connections(ev, **_):
+    app = config.get("app")
+    out = {}
+    try:
+        out["meta"] = {"ok": True, **meta.health(app["meta"]["igUserId"])}
+    except ApiError as e:
+        out["meta"] = {"ok": False, "error": e.message}
+    cid = app.get("googleClientId")
+    out["google"] = {"signIn": bool(cid), "clientSecret": bool(secretstore.get("google", "client_secret"))}
+    yt = {"configured": youtube.configured(cid), "connected": youtube.connected()}
+    if yt["configured"] and yt["connected"]:
+        try:
+            yt["channel"] = youtube.channel(cid)
+        except ApiError as e:
+            yt["error"] = e.message
+    out["youtube"] = yt
+    out["wati"] = {"configured": wati.configured()}
+    out["ai"] = {"configured": captions.ai_available()}
+    out["storage"] = {"bucket": social.BUCKET, "region": os.environ.get("AWS_REGION")}
+    out["secrets"] = {k: v for k, v in secretstore.NAMES.items() if k != "session"}
+    return out
+
+
+@route("GET", "/api/youtube/connect")
+def youtube_connect(ev, **_):
+    app = config.get("app")
+    if not youtube.configured(app.get("googleClientId")):
+        raise HttpError(400, "Add the Google client secret in AWS Secrets Manager first")
+    state = auth.sign({"p": "yt", "exp": int(now_ist().timestamp()) + 600})
+    return {"url": youtube.consent_url(app["googleClientId"], _base_url(ev) + "/api/youtube/callback", state)}
+
+
+@route("GET", "/api/youtube/callback", public=True)
+def youtube_callback(ev, **_):
+    q = ev.get("queryStringParameters") or {}
+    if not auth.user_from_event(ev) or not auth.verify(q.get("state", "")):
+        return {"statusCode": 302, "headers": {"location": "/social/settings?yt=denied"}, "body": ""}
+    if q.get("code"):
+        app = config.get("app")
+        youtube.exchange_code(app["googleClientId"], q["code"], _base_url(ev) + "/api/youtube/callback")
+        return {"statusCode": 302, "headers": {"location": "/social/settings?yt=connected"}, "body": ""}
+    return {"statusCode": 302, "headers": {"location": "/social/settings?yt=cancelled"}, "body": ""}
+
+
+# ---------------- roster: sites, staff, days, leave ----------------
+
+def _all(pk):
+    return sorted([db.strip(i) for i in db.query(pk)], key=lambda x: (x.get("order", 99), x.get("sk", "")))
+
+
+@route("GET", "/api/sites")
+def sites(ev, **_):
+    return _all("SITE")
+
+
+@route("PUT", "/api/sites/{sid}")
+def put_site(ev, sid, **_):
+    d = body_of(ev)
+    d["id"] = sid
+    return db.strip(db.put("SITE", sid, d))
+
+
+@route("DELETE", "/api/sites/{sid}")
+def del_site(ev, sid, **_):
+    db.delete("SITE", sid)
+    return {"ok": True}
+
+
+@route("GET", "/api/staff")
+def staff(ev, **_):
+    return _all("STAFF")
+
+
+@route("PUT", "/api/staff/{pid}")
+def put_staff(ev, pid, **_):
+    d = body_of(ev)
+    if pid == "new":
+        pid = re.sub(r"[^a-z0-9]", "", (d.get("name") or "staff").lower())[:20] or new_id()
+        if db.get("STAFF", pid):
+            pid = pid + new_id()[:4].lower()
+    d["id"] = pid
+    d.setdefault("active", True)
+    return db.strip(db.put("STAFF", pid, d))
+
+
+@route("GET", "/api/days")
+def days(ev, **_):
+    q = ev.get("queryStringParameters") or {}
+    lo, hi = q.get("from", "0000"), q.get("to", "9999")
+    return [db.strip(i) for i in db.query("DAY", between=(lo, hi + "~"))]
+
+
+@route("PUT", "/api/days")
+def put_day(ev, **_):
+    d = body_of(ev)
+    site = d.get("site") or "ALL"
+    start = dt.date.fromisoformat(d["date"])
+    end = dt.date.fromisoformat(d.get("to") or d["date"])
+    out = []
+    while start <= end:
+        out.append(db.strip(db.put("DAY", f"{start.isoformat()}#{site}",
+                                   {"date": start.isoformat(), "site": site, "type": d["type"], "note": d.get("note", "")})))
+        start += dt.timedelta(days=1)
+    return out
+
+
+@route("DELETE", "/api/days/{date}/{site}")
+def del_day(ev, date, site, **_):
+    db.delete("DAY", f"{date}#{site}")
+    return {"ok": True}
+
+
+@route("GET", "/api/leaves")
+def leaves(ev, **_):
+    return sorted([db.strip(i) for i in db.query("LEAVE")], key=lambda x: x["from"], reverse=True)
+
+
+@route("POST", "/api/leaves")
+def add_leave(ev, **_):
+    d = body_of(ev)
+    if not d.get("staffId") or not d.get("from"):
+        raise HttpError(400, "Pick a person and a date")
+    d.setdefault("to", d["from"])
+    if d["to"] < d["from"]:
+        raise HttpError(400, "End date is before start date")
+    d.update({"id": new_id("l_"), "status": "approved", "createdAt": iso(now_ist())})
+    d.setdefault("type", "leave")
+    return db.strip(db.put("LEAVE", d["id"], d))
+
+
+@route("DELETE", "/api/leaves/{lid}")
+def del_leave(ev, lid, **_):
+    db.delete("LEAVE", lid)
+    return {"ok": True}
+
+
+@route("GET", "/api/compoffs")
+def compoffs(ev, **_):
+    return sorted([db.strip(i) for i in db.query("COMPOFF")], key=lambda x: x["earnedOn"], reverse=True)
+
+
+@route("POST", "/api/compoffs")
+def add_compoff(ev, **_):
+    d = body_of(ev)
+    rules = config.get("rules")
+    earned = dt.date.fromisoformat(d["earnedOn"])
+    c = {"id": new_id("c_"), "staffId": d["staffId"], "earnedOn": earned.isoformat(),
+         "dueBy": (earned + dt.timedelta(days=int(rules["compOffWithinDays"]))).isoformat(), "takenOn": d.get("takenOn")}
+    return db.strip(db.put("COMPOFF", c["id"], c))
+
+
+@route("POST", "/api/compoffs/{cid}/take")
+def take_compoff(ev, cid, **_):
+    c = db.get("COMPOFF", cid)
+    if not c:
+        raise HttpError(404, "Comp-off not found")
+    c["takenOn"] = body_of(ev).get("date")
+    return db.strip(db.put("COMPOFF", cid, db.strip(c)))
+
+
+@route("DELETE", "/api/compoffs/{cid}")
+def del_compoff(ev, cid, **_):
+    db.delete("COMPOFF", cid)
+    return {"ok": True}
+
+
+# ---------------- roster: weeks ----------------
+
+def _inputs():
+    return dict(staff=_all("STAFF"), sites=_all("SITE"), rules=config.get("rules"),
+                leaves=[db.strip(i) for i in db.query("LEAVE")],
+                compoffs=[db.strip(i) for i in db.query("COMPOFF")])
+
+
+def _week(week):
+    try:
+        d = dt.date.fromisoformat(week)
+    except ValueError:
+        raise HttpError(400, "Week must be a date like 2026-12-14")
+    return monday_of(d)
+
+
+def _build(monday, pinned=None):
+    inp = _inputs()
+    end = monday + dt.timedelta(days=6)
+    marks = {i["sk"]: i["type"] for i in db.query("DAY", between=(monday.isoformat(), end.isoformat() + "~"))}
+    rules = dict(inp["rules"])
+    counts = {}
+    for c in inp["compoffs"]:
+        counts[c["staffId"]] = counts.get(c["staffId"], 0) + 1
+    rules["_sundayCounts"] = counts  # rotate open-Sunday duty fairly
+    plan = roster.generate(monday, inp["staff"], inp["sites"], rules, inp["leaves"], marks,
+                           inp["compoffs"], pinned)
+    plan["messages"] = roster.staff_messages(plan, inp["staff"], inp["sites"])
+    return plan
+
+
+@route("GET", "/api/roster/{week}")
+def get_roster(ev, week, **_):
+    monday = _week(week)
+    saved = db.get("ROSTER", monday.isoformat())
+    fresh = _build(monday, (saved or {}).get("pinned"))
+    if saved and saved.get("status") == "published":
+        saved = db.strip(saved)
+        saved["latest"] = fresh  # what it would look like now, to spot changes after leave
+        return saved
+    fresh.update({"status": "draft", "pinned": (saved or {}).get("pinned", {})})
+    return fresh
+
+
+@route("PUT", "/api/roster/{week}/pin")
+def pin(ev, week, **_):
+    """Manual change: {date, staffId, site|'off'|null}."""
+    monday = _week(week)
+    d = body_of(ev)
+    saved = db.get("ROSTER", monday.isoformat()) or {"weekStart": monday.isoformat(), "status": "draft"}
+    saved = db.strip(saved)
+    pinned = saved.get("pinned") or {}
+    day = pinned.setdefault(d["date"], {})
+    if d.get("site"):
+        day[d["staffId"]] = d["site"]
+    else:
+        day.pop(d["staffId"], None)
+    saved["pinned"] = pinned
+    if saved.get("status") == "published":
+        saved["status"] = "changed"
+    db.put("ROSTER", monday.isoformat(), {k: v for k, v in saved.items() if k != "sk"})
+    plan = _build(monday, pinned)
+    plan.update({"status": saved["status"], "pinned": pinned})
+    return plan
+
+
+@route("POST", "/api/roster/{week}/reset")
+def reset(ev, week, **_):
+    monday = _week(week)
+    saved = db.strip(db.get("ROSTER", monday.isoformat()) or {})
+    saved.update({"pinned": {}, "weekStart": monday.isoformat()})
+    saved.setdefault("status", "draft")
+    db.put("ROSTER", monday.isoformat(), {k: v for k, v in saved.items() if k != "sk"})
+    return get_roster(ev, week)
+
+
+@route("POST", "/api/roster/{week}/publish")
+def publish_roster(ev, week, **_):
+    monday = _week(week)
+    saved = db.strip(db.get("ROSTER", monday.isoformat()) or {})
+    plan = _build(monday, saved.get("pinned"))
+    rules = config.get("rules")
+    existing = {(c["staffId"], c["earnedOn"]) for c in (db.strip(i) for i in db.query("COMPOFF"))}
+    for w in plan["sundayWorkers"]:
+        if (w["staffId"], w["date"]) not in existing:
+            earned = dt.date.fromisoformat(w["date"])
+            cid = new_id("c_")
+            db.put("COMPOFF", cid, {"id": cid, "staffId": w["staffId"], "earnedOn": w["date"],
+                                    "dueBy": (earned + dt.timedelta(days=int(rules["compOffWithinDays"]))).isoformat()})
+    app = config.get("app")
+    sent = {}
+    send = body_of(ev).get("sendWhatsApp", True)
+    for p in _all("STAFF"):
+        msg = plan["messages"].get(p["id"])
+        if send and msg and p.get("phone"):
+            sent[p["id"]] = wati.send_template(p["phone"], app["wati"].get("rosterTemplate"),
+                                               {"name": p["name"], "week": plan["weekStart"],
+                                                "schedule": msg.split(":\n", 1)[-1].replace("\n", " · ")})
+    record = {**plan, "status": "published", "publishedAt": iso(now_ist()), "pinned": saved.get("pinned", {}),
+              "whatsapp": sent}
+    db.put("ROSTER", monday.isoformat(), record)
+    return record
+
+
+# ---------------- social ----------------
+
+def _grid():
+    app, social_cfg = config.get("app"), config.get("social")
+    ins = [db.strip(i) for i in db.query("INSIGHT")][-30:]
+    followers = (db.get("CONFIG", "igstats") or {}).get("followers")
+    return social.best_times(ins, followers, int(social_cfg.get("tzShiftMinutes", 810)))
+
+
+def _replan():
+    grid, _ = _grid()
+    social.replan(config.get("social"), grid)
+
+
+@route("GET", "/api/reels")
+def reels(ev, **_):
+    q = ev.get("queryStringParameters") or {}
+    items = social.list_reels(q.get("status"))
+    for r in items:
+        if r.get("thumbKey"):
+            r["thumbUrl"] = social.download_url(r["thumbKey"], 3600)
+    return items
+
+
+@route("POST", "/api/reels/upload-url")
+def reel_upload(ev, **_):
+    d = body_of(ev)
+    rid = new_id("r_")
+    return _new_upload(rid, d, source="owner")
+
+
+def _new_upload(rid, d, source):
+    if int(d.get("size") or 0) > 300 * 1024 * 1024:
+        raise HttpError(400, "Instagram reels must be under 300 MB")
+    key = f"raw/{rid}/v1.mp4"
+    social.save_reel({"id": rid, "status": "uploading", "version": 1, "videoKey": key, "source": source,
+                      "title": d.get("title") or os.path.splitext(d.get("filename") or "Reel")[0],
+                      "createdAt": iso(now_ist()), "size": d.get("size"), "platforms": config.get("social")["defaults"]})
+    return {"id": rid, "key": key, "url": social.upload_url(key, d.get("contentType") or "video/mp4")}
+
+
+@route("POST", "/api/reels/{rid}/confirm")
+def reel_confirm(ev, rid, **_):
+    return _confirm(rid)
+
+
+def _confirm(rid):
+    r = social.get_reel(rid)
+    h = social.head(r["videoKey"])
+    if not h:
+        raise HttpError(400, "The upload didn't finish. Try again.")
+    r["size"] = h["ContentLength"]
+    r["status"] = "review"
+    r["submittedAt"] = iso(now_ist())
+    saved = social.save_reel(r)
+    social.notify(config.get("app"), "alert", {"message": f"New reel to review: {r.get('title')}"})
+    return saved
+
+
+@route("PATCH", "/api/reels/{rid}")
+def reel_patch(ev, rid, **_):
+    r = social.get_reel(rid)
+    allowed = {"title", "code", "link", "price", "notes", "caption", "firstComment", "hashtagGroup", "platforms",
+               "collaborators", "locationId", "coverOffsetMs", "ytTitle"}
+    for k, v in body_of(ev).items():
+        if k in allowed:
+            r[k] = v
+    return social.save_reel(r)
+
+
+@route("POST", "/api/reels/{rid}/caption")
+def reel_caption(ev, rid, **_):
+    r = social.get_reel(rid)
+    d = body_of(ev)
+    s = config.get("social")
+    if d.get("ai"):
+        text = captions.ai_caption(r, s, d.get("language", "English"), d.get("tone", "warm"))
+    else:
+        text = captions.template_caption(r, s)
+    return {"caption": text}
+
+
+@route("POST", "/api/reels/{rid}/approve")
+def reel_approve(ev, rid, **_):
+    r = social.get_reel(rid)
+    if r["status"] not in ("review", "rejected"):
+        raise HttpError(400, "Only reels in review can be approved")
+    if not (r.get("caption") or "").strip():
+        r["caption"] = captions.template_caption(r, config.get("social"))
+    r.update({"status": "approved", "approvedAt": iso(now_ist()), "approvedBy": ev["_user"]["email"],
+              "mode": r.get("mode") or "auto",
+              "order": max([x.get("order", 0) for x in social.stack()] + [0]) + 1})
+    social.save_reel(r)
+    _replan()
+    return social.get_reel(rid)
+
+
+@route("POST", "/api/reels/{rid}/reject")
+def reel_reject(ev, rid, **_):
+    r = social.get_reel(rid)
+    d = body_of(ev)
+    if not d.get("reasons") and not d.get("note"):
+        raise HttpError(400, "Pick a reason or write a note for the editor")
+    r.update({"status": "rejected", "rejectReasons": d.get("reasons", []), "rejectNote": d.get("note", ""),
+              "rejectedAt": iso(now_ist()), "rejectedBy": ev["_user"]["email"]})
+    saved = social.save_reel(r)
+    app = config.get("app")
+    link = _editor_link(ev)
+    social.notify(app, "editor", {"title": r.get("title"), "note": d.get("note", ""), "link": link["url"]},
+                  numbers=[app.get("editorNumber")])
+    return saved
+
+
+@route("POST", "/api/reels/{rid}/back-to-review")
+def reel_unapprove(ev, rid, **_):
+    r = social.get_reel(rid)
+    r.update({"status": "review", "slotAt": None, "lockedAt": None})
+    social.save_reel(r)
+    _replan()
+    return r
+
+
+@route("POST", "/api/reels/reorder")
+def reel_reorder(ev, **_):
+    ids = body_of(ev).get("ids", [])
+    for i, rid in enumerate(ids):
+        r = social.get_reel(rid)
+        if r.get("order") != i + 1:
+            r["order"] = i + 1
+            social.save_reel(r)
+    _replan()
+    return social.stack()
+
+
+@route("POST", "/api/reels/{rid}/schedule")
+def reel_schedule(ev, rid, **_):
+    r = social.get_reel(rid)
+    d = body_of(ev)
+    mode = d.get("mode")
+    if mode not in ("now", "fixed", "auto"):
+        raise HttpError(400, "Choose now, fixed time or autopilot")
+    if r["status"] not in ("approved", "failed"):
+        raise HttpError(400, "Approve the reel first")
+    r["mode"] = mode
+    r["lockedAt"] = None
+    if mode == "fixed":
+        at = parse_iso(d.get("at"))
+        if not at or at < now_ist():
+            raise HttpError(400, "Pick a time in the future")
+        r["fixedAt"] = iso(at)
+        r["slotAt"] = iso(at)
+    if mode == "now":
+        r["approvedAt"] = iso(now_ist())
+    r["status"] = "approved"
+    social.save_reel(r)
+    _replan()
+    return social.get_reel(rid)
+
+
+@route("POST", "/api/reels/{rid}/lock")
+def reel_lock(ev, rid, **_):
+    r = social.get_reel(rid)
+    if r.get("mode") != "auto" or not r.get("slotAt"):
+        raise HttpError(400, "Only autopilot reels with a predicted time can be locked")
+    r["lockedAt"] = iso(now_ist())
+    return social.save_reel(r)
+
+
+@route("POST", "/api/reels/{rid}/retry")
+def reel_retry(ev, rid, **_):
+    r = social.get_reel(rid)
+    if r["status"] != "failed":
+        raise HttpError(400, "Only failed reels can be retried")
+    r["status"], r["attempts"] = "publishing", 0
+    for st in (r.get("steps") or {}).values():
+        if st.get("state") == "failed":
+            st["state"] = "todo"
+    return social.save_reel(r)
+
+
+@route("POST", "/api/reels/{rid}/refresh")
+def reel_refresh(ev, rid, **_):
+    r = social.get_reel(rid)
+    ok, why = social.quick_refresh_ok(r)
+    if not ok:
+        raise HttpError(400, why)
+    copy = social.make_refresh_copy(r)
+    _replan()
+    return copy
+
+
+@route("GET", "/api/reels/{rid}/download")
+def reel_download(ev, rid, **_):
+    r = social.get_reel(rid)
+    return {"url": social.download_url(r["videoKey"], 3600, f"{r.get('title','reel')}-v{r.get('version',1)}.mp4"),
+            "stream": social.download_url(r["videoKey"], 3600)}
+
+
+@route("DELETE", "/api/reels/{rid}")
+def reel_delete(ev, rid, **_):
+    r = social.get_reel(rid)
+    if r["status"] in ("publishing", "published"):
+        raise HttpError(400, "Published reels can't be deleted here")
+    db.delete("REEL", rid)
+    _replan()
+    return {"ok": True}
+
+
+@route("GET", "/api/calendar")
+def calendar(ev, **_):
+    q = ev.get("queryStringParameters") or {}
+    lo = q.get("from") or today_ist().isoformat()
+    hi = q.get("to") or (dt.date.fromisoformat(lo) + dt.timedelta(days=6)).isoformat()
+    out = []
+    for r in social.list_reels():
+        when = r.get("publishedAt") if r["status"] == "published" else (
+            r.get("fixedAt") if r.get("mode") == "fixed" else r.get("slotAt"))
+        if r["status"] in ("approved", "publishing", "published", "failed") and when and lo <= when[:10] <= hi:
+            out.append({"id": r["id"], "title": r.get("title"), "status": r["status"], "mode": r.get("mode"),
+                        "at": when, "locked": bool(r.get("lockedAt")), "pct": r.get("slotPct"),
+                        "platforms": r.get("platforms"), "permalink": r.get("permalink"), "stats": r.get("stats")})
+    return sorted(out, key=lambda x: x["at"])
+
+
+@route("GET", "/api/insights")
+def insights(ev, **_):
+    grid, days_n = _grid()
+    top = sorted(grid.items(), key=lambda kv: -kv[1])[:5]
+    stats = db.get("CONFIG", "igstats") or {}
+    return {"days": days_n, "followers": stats.get("followers"),
+            "grid": [[round(grid.get((wd, h), 0) * 100) for h in range(24)] for wd in range(7)],
+            "top": [{"weekday": k[0], "hour": k[1], "pct": round(v * 100)} for k, v in top],
+            "usingDefault": days_n == 0}
+
+
+def _editor_link(ev):
+    cur = None
+    for i in db.query("EDITORLINK"):
+        if i.get("expires", "") > iso(now_ist()):
+            cur = db.strip(i)
+    if not cur:
+        days_n = int(config.get("social").get("editorLinkDays", 30))
+        tok = new_id() + new_id()
+        cur = {"token": tok, "expires": iso(now_ist() + dt.timedelta(days=days_n))}
+        db.put("EDITORLINK", tok, cur)
+    cur["url"] = _base_url(ev) + "/editor/" + cur.get("token", cur.get("sk"))
+    return cur
+
+
+@route("GET", "/api/editor-link")
+def editor_link(ev, **_):
+    return _editor_link(ev)
+
+
+@route("POST", "/api/editor-link/renew")
+def editor_link_renew(ev, **_):
+    for i in db.query("EDITORLINK"):
+        db.delete("EDITORLINK", i["sk"])
+    return _editor_link(ev)
+
+
+@route("GET", "/api/library")
+def library(ev, **_):
+    items = []
+    for r in social.list_reels():
+        items.append({"id": r["id"], "title": r.get("title"), "status": r["status"], "size": r.get("size"),
+                      "version": r.get("version"), "createdAt": r.get("createdAt"), "key": r.get("videoKey"),
+                      "folder": {"review": "raw", "uploading": "raw", "rejected": "rejected",
+                                 "approved": "approved", "publishing": "approved",
+                                 "published": "published", "failed": "approved"}.get(r["status"], "raw")})
+    return items
+
+
+# ---------------- editor (no login, link token) ----------------
+
+def _editor_ok(token):
+    link = db.get("EDITORLINK", token)
+    if not link or link.get("expires", "") < iso(now_ist()):
+        raise HttpError(403, "This link has expired. Ask AADYA for a new one.")
+    return link
+
+
+@route("GET", "/api/editor/{token}", public=True)
+def editor_home(ev, token, **_):
+    link = _editor_ok(token)
+    app = config.get("app")
+    rework = []
+    for r in social.list_reels("rejected"):
+        rework.append({"id": r["id"], "title": r.get("title"), "version": r.get("version", 1),
+                       "reasons": r.get("rejectReasons", []), "note": r.get("rejectNote", ""),
+                       "rejectedAt": r.get("rejectedAt"),
+                       "download": social.download_url(r["videoKey"], 3600, f"{r.get('title','reel')}-v{r.get('version',1)}.mp4")})
+    recent = [{"id": r["id"], "title": r.get("title"), "status": r["status"], "version": r.get("version", 1)}
+              for r in social.list_reels("review,approved,published")][-10:]
+    return {"appName": app["appName"], "logoUrl": app["logoUrl"], "expires": link["expires"],
+            "rework": rework, "recent": recent}
+
+
+@route("POST", "/api/editor/{token}/upload-url", public=True)
+def editor_upload(ev, token, **_):
+    _editor_ok(token)
+    d = body_of(ev)
+    if d.get("reelId"):
+        r = social.get_reel(d["reelId"])
+        if r["status"] != "rejected":
+            raise HttpError(400, "This reel isn't waiting for rework")
+        v = int(r.get("version", 1)) + 1
+        key = f"raw/{r['id']}/v{v}.mp4"
+        return {"id": r["id"], "key": key, "version": v,
+                "url": social.upload_url(key, d.get("contentType") or "video/mp4")}
+    return _new_upload(new_id("r_"), d, source="editor")
+
+
+@route("POST", "/api/editor/{token}/confirm", public=True)
+def editor_confirm(ev, token, **_):
+    _editor_ok(token)
+    d = body_of(ev)
+    r = social.get_reel(d["id"])
+    if d.get("key") and d["key"] != r["videoKey"]:
+        if not d["key"].startswith(f"raw/{r['id']}/"):
+            raise HttpError(400, "Wrong upload")
+        r["previousKeys"] = (r.get("previousKeys") or []) + [r["videoKey"]]
+        r["videoKey"] = d["key"]
+        r["version"] = int(d.get("version") or int(r.get("version", 1)) + 1)
+        social.save_reel(r)
+    return _confirm(r["id"])
+
+
+# ---------------- dispatcher ----------------
+
+def handler(event, context):
+    secret = os.environ.get("ORIGIN_SECRET")
+    hdrs = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    event["headers"] = hdrs
+    if secret and not hmac.compare_digest(hdrs.get("x-origin-verify", ""), secret):
+        return response(403, {"error": "Forbidden"})
+    method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
+    path = event.get("rawPath", "/")
+    try:
+        for m, rx, fn, public in ROUTES:
+            if m != method:
+                continue
+            match = rx.match(path)
+            if not match:
+                continue
+            if not public:
+                user = auth.user_from_event(event)
+                if not user:
+                    raise HttpError(401, "Sign in again")
+                event["_user"] = user
+            out = fn(event, **match.groupdict())
+            if isinstance(out, dict) and "statusCode" in out:
+                return out
+            return response(200, out)
+        raise HttpError(404, "Not found")
+    except HttpError as e:
+        return response(e.status, {"error": e.message})
+    except ApiError as e:
+        return response(502 if e.status >= 500 else 400, {"error": e.message})
+    except Exception:
+        traceback.print_exc()
+        return response(500, {"error": "Something went wrong. Try again."})
