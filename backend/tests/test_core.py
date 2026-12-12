@@ -367,7 +367,7 @@ class CaptionTests(unittest.TestCase):
         from app import captions
         reel = {"title": "Multicolour blouse", "sizes": "32–38", "notes": "golden detailing"}
         ai_text = "✨ Look fabulous instantly ✨\n\n🔥 FLAT 15% OFF – YEAR-END SALE\n📅 Offer valid till 7th January 2027\n\n#AADYA #DesignerBlouse"
-        with mock.patch.object(captions.secretstore, "get", return_value="k"), \
+        with mock.patch.object(captions.secretstore, "get", return_value={"api_key": "sk-ant-k"}), \
              mock.patch.object(captions, "request", return_value={"content": [{"text": ai_text}]}) as req:
             text, added = captions.ai_caption(reel, self.social())
         prompt = req.call_args.kwargs["json_body"]["messages"][0]["content"]
@@ -383,3 +383,11 @@ class CaptionTests(unittest.TestCase):
         self.assertIn("Look fabulous", gone)
         store_text, _ = captions.ensure_required("Nice blouse 8891697205 Tripunithura Ponnurunni 15% #AADYA #GoAadya #ReadymadeBlouse", {"storeOnly": True}, self.social())
         self.assertNotIn("goaadya.com", store_text)
+
+    def test_ai_key_any_name(self):
+        from app import captions
+        for d in ({"api-key": "sk-ant-1"}, {"api_key": "sk-ant-1"}, {"AADYA-Publisher": "sk-ant-1"}):
+            with mock.patch.object(captions.secretstore, "get", return_value=d):
+                self.assertEqual(captions.ai_key(), "sk-ant-1")
+        with mock.patch.object(captions.secretstore, "get", return_value={"api_key": ""}):
+            self.assertFalse(captions.ai_available())

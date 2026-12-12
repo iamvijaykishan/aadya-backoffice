@@ -210,14 +210,26 @@ def banned_words(caption, social):
     return [w for w in social.get("captionNever", []) if w and w.lower() in low]
 
 
+def ai_key():
+    """The Anthropic key, whatever name it was saved under in aadya/anthropic."""
+    d = secretstore.get("ai") or {}
+    for k in ("api_key", "api-key", "apiKey", "key", "value"):
+        if str(d.get(k) or "").strip():
+            return str(d[k]).strip()
+    for v in d.values():
+        if str(v).strip().startswith("sk-ant-"):
+            return str(v).strip()
+    return ""
+
+
 def ai_available():
-    return bool(secretstore.get("ai", "api_key") or secretstore.get("ai", "value"))
+    return bool(ai_key())
 
 
 def ai_caption(reel, social, product=None, language="English"):
     """Claude Haiku writes the whole caption in the style of AADYA's own example captions.
     Facts come only from the reel's fields and Settings; required lines are checked afterwards."""
-    key = secretstore.get("ai", "api_key") or secretstore.get("ai", "value")
+    key = ai_key()
     if not key:
         raise ApiError(400, "Add an Anthropic API key in AWS Secrets Manager (aadya/anthropic) to use Write with AI")
     b = blocks(social)
@@ -262,7 +274,7 @@ def ai_caption(reel, social, product=None, language="English"):
 
 def ai_parts(reel, social, product=None, language="English"):
     """Claude Haiku writes only the hook, description and feature bullets. Facts come from the fields."""
-    key = secretstore.get("ai", "api_key") or secretstore.get("ai", "value")
+    key = ai_key()
     if not key:
         raise ApiError(400, "Add an Anthropic API key in AWS Secrets Manager (aadya/anthropic) to use Write with AI")
     never = ", ".join(social.get("captionNever", []))
