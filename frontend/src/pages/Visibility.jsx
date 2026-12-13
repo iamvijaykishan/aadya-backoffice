@@ -335,7 +335,7 @@ export function VisFixes() {
   )
 }
 
-const DRAFT_LABEL = { drafted: 'Draft ready', applied: 'Applied to Shopify', partly: 'Partly applied', undone: 'Undone' }
+const DRAFT_LABEL = { drafted: 'Draft ready', applied: 'Applied to Shopify', partly: 'Partly applied', undone: 'Undone', drafting: 'Writing draft…', failed: 'Draft failed' }
 
 function FixCard({ f, n, busy, set, onDraft }) {
   return (
@@ -536,9 +536,16 @@ function DraftModal({ fix, shopify, onClose }) {
   const [d, setD] = useState(undefined)
   const [run, busy] = useAction()
   const [preview, setPreview] = useState(false)
-  useEffect(() => { api('/visibility/drafts/' + encodeURIComponent(fix.id)).then((r) => setD(r.draft)).catch(() => setD(null)) }, [fix.id])
   const path = '/visibility/drafts/' + encodeURIComponent(fix.id)
-  const make = (more) => run(async () => setD((await api(path, { method: 'POST', body: { more } })).draft), more ? 'Next batch drafted' : 'Draft ready. Check it, then apply or copy.')
+  useEffect(() => { api(path).then((r) => setD(r.draft)).catch(() => setD(null)) }, [path])
+  const writing = d?.status === 'drafting'
+  // The AI writes in the background; check every 4 seconds until it's done.
+  useEffect(() => {
+    if (!writing) return undefined
+    const id = setInterval(() => api(path).then((r) => setD(r.draft)).catch(() => {}), 4000)
+    return () => clearInterval(id)
+  }, [writing, path])
+  const make = (more) => run(async () => setD((await api(path, { method: 'POST', body: { more } })).draft))
   const saveEdits = () => run(async () => setD((await api(path, { method: 'PUT', body: d })).draft), 'Edits saved')
   const apply = () => run(async () => { await api(path, { method: 'PUT', body: d }); setD((await api(path + '/apply', { method: 'POST' })).draft) }, 'Applied to Shopify')
   const undo = () => run(async () => setD((await api(path + '/undo', { method: 'POST' })).draft), 'Undone in Shopify')
@@ -548,14 +555,22 @@ function DraftModal({ fix, shopify, onClose }) {
 
   return (
     <Modal title={fix.title} onClose={onClose} width={860}>
-      {d === undefined ? <Loading /> : !d ? (
+      {d === undefined ? <Loading /> : writing ? (
+        <div className="stack" aria-busy="true">
+          <strong>Writing the draft…</strong>
+          <span className="small muted">This takes 20–60 seconds. You can close this window; the draft will be here when you come back.</span>
+          <div className="bar"><span style={{ width: '60%' }} /></div>
+        </div>
+      ) : !d || (d.status === 'failed' && !d.kind) ? (
         <div className="stack">
           <p style={{ margin: 0 }}>{fix.action || fix.reason}</p>
           <p className="small muted" style={{ margin: 0 }}>The AI writes the fix using only the store profile facts in Settings and your own product data. You review everything before anything changes.</p>
-          <div><button className="primary" disabled={busy} onClick={() => make(false)}>{busy ? 'Writing the draft… (about 20 seconds)' : 'Draft with AI'}</button></div>
+          {d?.error && <div className="note danger small">The last try failed: {d.error}</div>}
+          <div><button className="primary" disabled={busy} onClick={() => make(false)}>Draft with AI</button></div>
         </div>
       ) : (
         <div className="stack">
+          {d.error && <div className="note danger small">The last redraft failed: {d.error}. The earlier draft is shown below.</div>}
           {d.status && <div className="row"><span className={'badge ' + (d.status === 'applied' ? 'solid' : 'teal')}>{DRAFT_LABEL[d.status] || d.status}</span>{d.updatedAt && <span className="small muted">Updated {fmtTime(d.updatedAt)}</span>}</div>}
           {d.kind === 'page' && <>
             <label className="field">Page title<input value={d.title} onChange={(e) => set('title', e.target.value)} /></label>

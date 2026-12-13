@@ -36,6 +36,10 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("visDraft"):
+        from . import drafts
+        d = drafts.run_draft(event["visDraft"], bool(event.get("more")))
+        return {"draft": d.get("status"), "error": d.get("error")}
     if isinstance(event, dict) and event.get("visMerge"):
         # Add new default questions and cities to saved settings, keeping the owner's own edits.
         from . import defaults

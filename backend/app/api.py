@@ -940,7 +940,16 @@ def vis_draft_get(ev, fid, **_):
 
 @route("POST", "/api/visibility/drafts/{fid}")
 def vis_draft_make(ev, fid, **_):
-    return {"draft": drafts.draft(fid, more=bool(body_of(ev).get("more")))}
+    more = bool(body_of(ev).get("more"))
+    d = drafts.request_draft(fid, more)
+    try:
+        import boto3, json as _j
+        boto3.client("lambda").invoke(FunctionName=os.environ.get("TICK_FN", "aadya-backoffice-tick"),
+                                      InvocationType="Event", Payload=_j.dumps({"visDraft": fid, "more": more}).encode())
+    except Exception:
+        traceback.print_exc()
+        return {"draft": drafts.run_draft(fid, more)}
+    return {"draft": d}
 
 
 @route("PUT", "/api/visibility/drafts/{fid}")

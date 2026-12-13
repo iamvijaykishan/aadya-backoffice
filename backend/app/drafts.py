@@ -14,11 +14,11 @@ from .util import iso, now_ist
 
 PAGE_KINDS = ("page",)
 BATCH_PRODUCTS = 6
-BATCH_ALTS = 25
+BATCH_ALTS = 15
 LOCAL_LANG = {"Kerala": "Malayalam", "Tamil Nadu": "Tamil", "Karnataka": "Kannada"}
 
 
-def _ai(prompt, max_tokens=2500, timeout=26):
+def _ai(prompt, max_tokens=2500, timeout=150):
     key = captions.ai_key()
     if not key:
         raise ApiError(400, "Add an Anthropic API key to draft fixes")
@@ -78,10 +78,32 @@ def save(fid, d):
     return d
 
 
+def request_draft(fid, more=False):
+    """Mark a draft as being written; the background job writes it (AI drafts can take 30-60 seconds)."""
+    find_fix(fid)
+    d = get_draft(fid) or {}
+    if d.get("status") not in ("drafting", "failed"):
+        d["prevStatus"] = d.get("status")
+    d.update({"status": "drafting", "requestedAt": iso(now_ist()), "more": bool(more), "error": ""})
+    return save(fid, d)
+
+
+def run_draft(fid, more=False):
+    try:
+        return draft(fid, more)
+    except Exception as e:  # keep the error on the draft so the screen can show it
+        d = get_draft(fid) or {}
+        d.update({"status": "failed" if not d.get("kind") else (d.get("prevStatus") or "drafted"),
+                  "error": str(getattr(e, "message", e))[:300]})
+        return save(fid, d)
+
+
 def draft(fid, more=False):
     f = find_fix(fid)
     cfg = config.get("visibility")
     old = get_draft(fid)
+    if old and old.get("status") in ("drafting", "failed"):
+        old["status"] = old.get("prevStatus") or "drafted"
     if f["type"] == "content":
         d = draft_content_page(f, cfg)
     elif f["type"] in ("listing", "outreach"):
@@ -109,6 +131,7 @@ def draft(fid, more=False):
         else:
             d = draft_manual(f)
     d["status"] = "drafted"
+    d["error"] = ""
     d["fixTitle"] = f["title"]
     if old and old.get("status") in ("applied", "partly") and d["kind"] == old.get("kind") and d["kind"] in ("products", "alts"):
         d["applied"] = old.get("applied") or {}
