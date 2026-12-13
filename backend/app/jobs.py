@@ -36,6 +36,21 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("visTest"):
+        # Ask one engine one question to check its key works. Nothing is saved except the spend.
+        cfg = config.get("visibility")
+        eng = event["visTest"].get("engine", "openai")
+        q = next(x for x in cfg["questions"] if x["id"] == event["visTest"].get("qid", "q02"))
+        keys = visibility.engine_keys()
+        try:
+            answer, sources, cost, model = visibility.ASK[eng](q, cfg, keys[eng])
+        except Exception as e:
+            return {"ok": False, "error": str(getattr(e, "message", e))[:400]}
+        data, c2 = visibility.analyse(answer, sources, q, cfg, keys["claude"]) if keys.get("claude") else ({}, 0)
+        visibility.add_spend(cost + c2)
+        summ = visibility.summarise_answer(answer, sources, data, cfg)
+        return {"ok": True, "model": model, "costUsd": round(cost + c2, 4), "named": summ["named"],
+                "stores": summ["stores"], "domains": summ["domains"], "answer": answer[:600]}
     if isinstance(event, dict) and event.get("visRescore"):
         # Recalculate a finished check's scores after a scoring change (no new AI calls).
         run = db.get("VISRUN", event["visRescore"])

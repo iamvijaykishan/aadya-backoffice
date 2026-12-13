@@ -29,7 +29,7 @@ LANG_CODES = {"English": "en", "Malayalam": "ml", "Hindi": "hi", "Tamil": "ta"}
 # Approximate list prices in USD, used only for the spend cap and the cost shown in the app.
 PRICES = {
     "claude-haiku-4-5": (1.0, 5.0), "claude-sonnet-4-5": (3.0, 15.0),
-    "gpt-5-mini": (0.25, 2.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-5": (1.25, 10.0),
+    "gpt-5-mini": (0.25, 2.0), "gpt-5.4-mini": (0.25, 2.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-5": (1.25, 10.0),
     "gemini-2.5-flash": (0.3, 2.5), "gemini-2.5-pro": (1.25, 10.0),
 }
 SEARCH_FEE = {"claude": 0.010, "openai": 0.010, "gemini": 0.0}  # Gemini: first 5,000 grounded prompts a month are free
