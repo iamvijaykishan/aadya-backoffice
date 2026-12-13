@@ -3,6 +3,7 @@ import { createContext, useContext, useState } from 'react'
 // Interface words in English, Malayalam and Hindi. Missing keys fall back to English.
 const T = {
   en: {
+    visibility: 'AI Visibility', visOverview: 'Overview', visAnswers: 'AI answers', visFixes: 'Fix list', visAudit: 'Store audit',
     roster: 'Staff Schedule', social: 'Content Publishing', settings: 'Settings', signOut: 'Sign out',
     week: 'Week', leave: 'Leave and comp-offs', calendar: 'Store calendar', staff: 'Staff', rules: 'Rules and sites',
     pipeline: 'Pipeline', socialCalendar: 'Calendar', queue: 'Queue and best times', library: 'Media library',
@@ -17,6 +18,7 @@ const T = {
     connections: 'Connections', preview: 'Preview', status: 'Status', home: 'Home site', phone: 'WhatsApp number'
   },
   ml: {
+    visibility: 'AI വിസിബിലിറ്റി', visOverview: 'അവലോകനം', visAnswers: 'AI ഉത്തരങ്ങൾ', visFixes: 'ചെയ്യേണ്ടവ', visAudit: 'സ്റ്റോർ ഓഡിറ്റ്',
     roster: 'സ്റ്റാഫ് ഷെഡ്യൂൾ', social: 'കണ്ടന്റ് പബ്ലിഷിംഗ്', settings: 'ക്രമീകരണങ്ങൾ', signOut: 'സൈൻ ഔട്ട്',
     week: 'ആഴ്ച', leave: 'അവധിയും കോമ്പ്-ഓഫും', calendar: 'കട കലണ്ടർ', staff: 'സ്റ്റാഫ്', rules: 'നിയമങ്ങളും സ്ഥലങ്ങളും',
     pipeline: 'പൈപ്പ്‌ലൈൻ', socialCalendar: 'കലണ്ടർ', queue: 'ക്യൂവും മികച്ച സമയവും', library: 'മീഡിയ ലൈബ്രറി',
@@ -31,6 +33,7 @@ const T = {
     connections: 'കണക്ഷനുകൾ', preview: 'പ്രിവ്യൂ', status: 'നില', home: 'സ്വന്തം സ്ഥലം', phone: 'വാട്‌സ്ആപ്പ് നമ്പർ'
   },
   hi: {
+    visibility: 'AI विज़िबिलिटी', visOverview: 'सारांश', visAnswers: 'AI जवाब', visFixes: 'सुधार सूची', visAudit: 'स्टोर ऑडिट',
     roster: 'स्टाफ शेड्यूल', social: 'कंटेंट पब्लिशिंग', settings: 'सेटिंग्स', signOut: 'साइन आउट',
     week: 'सप्ताह', leave: 'छुट्टी और कॉम्प-ऑफ', calendar: 'स्टोर कैलेंडर', staff: 'स्टाफ', rules: 'नियम और स्थान',
     pipeline: 'पाइपलाइन', socialCalendar: 'कैलेंडर', queue: 'कतार और सबसे अच्छा समय', library: 'मीडिया लाइब्रेरी',

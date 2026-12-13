@@ -15,6 +15,7 @@ import Queue from './pages/Queue.jsx'
 import Library from './pages/Library.jsx'
 import SocialSettings from './pages/SocialSettings.jsx'
 import Editor from './pages/Editor.jsx'
+import Visibility, { VisAnswers, VisAudit, VisFixes, VisSetup } from './pages/Visibility.jsx'
 
 function Login({ cfg, onIn }) {
   const { t } = useT()
@@ -53,12 +54,14 @@ function Shell({ cfg, user, onOut, children }) {
   const loc = useLocation()
   const inRoster = loc.pathname.startsWith('/roster')
   const inSocial = loc.pathname.startsWith('/social')
+  const inVis = loc.pathname.startsWith('/visibility')
   return (
     <div className="shell">
       <aside className="side" aria-label="Main menu">
         <div className="logo"><img src={cfg.logoUrl || '/brand/logo.png'} alt={cfg.appName || 'AADYA'} /></div>
         <NavLink className={'nav' + (inRoster ? ' active' : '')} to="/roster">{t('roster')}</NavLink>
         <NavLink className={'nav' + (inSocial ? ' active' : '')} to="/social">{t('social')}</NavLink>
+        <NavLink className={'nav' + (inVis ? ' active' : '')} to="/visibility">{t('visibility')}</NavLink>
         <div className="bottom">
           <div className="langs" role="group" aria-label="Language">
             {LANGS.map(([k, label]) => <button key={k} className={lang === k ? 'on' : ''} onClick={() => setLang(k)}>{label}</button>)}
@@ -109,6 +112,11 @@ export default function App() {
           <Route path="/social/queue" element={<Queue />} />
           <Route path="/social/library" element={<Library />} />
           <Route path="/social/settings" element={<SocialSettings />} />
+          <Route path="/visibility" element={<Visibility />} />
+          <Route path="/visibility/answers" element={<VisAnswers />} />
+          <Route path="/visibility/fixes" element={<VisFixes />} />
+          <Route path="/visibility/audit" element={<VisAudit />} />
+          <Route path="/visibility/setup" element={<VisSetup />} />
           <Route path="*" element={<Navigate to="/roster" replace />} />
         </Routes>
       </Shell>

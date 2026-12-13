@@ -1,0 +1,166 @@
+import copy
+import datetime as dt
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("TABLE", "test")
+os.environ.setdefault("MEDIA_BUCKET", "test-bucket")
+
+from app import defaults, visibility  # noqa: E402
+from app.util import IST  # noqa: E402
+
+
+class FakeDB:
+    def __init__(self):
+        self.items = {}
+
+    def get(self, pk, sk):
+        v = self.items.get((pk, sk))
+        return copy.deepcopy(v) if v else None
+
+    def put(self, pk, sk, data):
+        d = copy.deepcopy(data)
+        d.update({"pk": pk, "sk": sk})
+        self.items[(pk, sk)] = d
+        return d
+
+    def query(self, pk, begins=None, between=None):
+        return [copy.deepcopy(v) for (p, s), v in sorted(self.items.items()) if p == pk and (not begins or s.startswith(begins))]
+
+    def strip(self, item):
+        return {k: v for k, v in item.items() if k != "pk"}
+
+
+def cfg(**kw):
+    c = copy.deepcopy(defaults.VISIBILITY)
+    c.update(kw)
+    return c
+
+
+class VisibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.db = FakeDB()
+        p = mock.patch.object(visibility, "db", self.db)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_robots_blocks_only_full_disallow(self):
+        txt = "User-agent: *\nDisallow: /cart\n\nUser-agent: GPTBot\nDisallow: /\n\nUser-agent: ClaudeBot\nDisallow: /admin\n"
+        self.assertEqual(visibility.robots_blocks(txt), ["GPTBot"])
+
+    def test_product_audit(self):
+        prods = [
+            {"title": "Maroon cotton blouse", "body_html": "<p>" + "word " * 50 + "</p>", "product_type": "Blouse",
+             "images": [{"alt": "front"}], "options": [{"name": "Size"}], "tags": []},
+            {"title": "Kalamkari blouse", "body_html": "Nice", "product_type": "", "images": [{"alt": ""}],
+             "options": [{"name": "Title"}], "tags": []},
+        ]
+        a = visibility.audit_products(prods)
+        self.assertEqual(a["thin"], ["Kalamkari blouse"])
+        self.assertEqual(a["noAlt"], ["Kalamkari blouse"])
+        self.assertEqual(a["noSize"], ["Kalamkari blouse"])
+        self.assertEqual(a["noFabric"], ["Kalamkari blouse"])
+
+    def test_brand_detected_from_domain_even_if_model_misses_it(self):
+        c = cfg(competitors=[{"name": "Kalyan Silks"}])
+        s = visibility.summarise_answer(
+            "Try Kalyan Silks or the boutique at goaadya.com.", [{"url": "https://www.goaadya.com/collections/x"}],
+            {"stores": [{"name": "Kalyan Silks", "position": 1}], "brand_named": False}, c)
+        self.assertTrue(s["named"])
+        self.assertTrue(s["brandCited"])
+        self.assertEqual(s["competitors"], ["Kalyan Silks"])
+        self.assertIn("goaadya.com", s["domains"])
+
+    def test_plain_word_aadya_needs_model_confirmation(self):
+        s = visibility.summarise_answer("Aadya Textiles in Delhi is popular.", [], {"stores": [{"name": "Aadya Textiles"}],
+                                        "brand_named": False}, cfg())
+        self.assertFalse(s["named"])
+
+    def test_hindi_tamil_every_other_week(self):
+        c = cfg()
+        odd = dt.datetime(2026, 12, 14, tzinfo=IST)   # ISO week 51
+        even = dt.datetime(2026, 12, 21, tzinfo=IST)  # ISO week 52
+        langs_odd = {q["lang"] for q in visibility.questions_for_run(c, odd)}
+        langs_even = {q["lang"] for q in visibility.questions_for_run(c, even)}
+        self.assertEqual(langs_odd, {"English", "Malayalam"})
+        self.assertEqual(langs_even, {"English", "Malayalam", "Hindi", "Tamil"})
+        self.assertEqual(len(visibility.questions_for_run(c, odd, force_all=True)), len(c["questions"]))
+
+    def run_with(self, answers_by_engine, cap=15):
+        c = cfg(monthlyCapUsd=cap, competitors=[{"name": "Kalyan Silks"}],
+                questions=[defaults.VISIBILITY["questions"][0], defaults.VISIBILITY["questions"][6]])
+        keys = {"claude": "k", "openai": "", "gemini": ""}
+
+        def ask(q, cf, key):
+            text, srcs = answers_by_engine(q)
+            return text, srcs, 0.02, "claude-haiku-4-5"
+
+        def analyse(answer, sources, q, cf, key):
+            named = "AADYA" in answer
+            return {"stores": [{"name": "Kalyan Silks"}] + ([{"name": "AADYA"}] if named else []),
+                    "brand_named": named, "brand_position": 2 if named else None}, 0.001
+
+        with mock.patch.object(visibility.config, "get", return_value=c), \
+                mock.patch.object(visibility, "engine_keys", return_value=keys), \
+                mock.patch.dict(visibility.ASK, {"claude": ask}), \
+                mock.patch.object(visibility, "analyse", analyse):
+            run = visibility.start_run("manual", force_all=True)
+            out = visibility.work(seconds=600)
+            fixes = visibility.build_fixes(audit={"findings": []})
+        return run, out, fixes, c
+
+    def test_full_run_scores_and_fixes(self):
+        def answers(q):
+            if q["city"] == "Kochi":
+                return "Kalyan Silks and AADYA Boutique are good.", [{"url": "https://justdial.com/a"}]
+            return "Kalyan Silks delivers to Chennai.", [{"url": "https://www.justdial.com/b"}]
+        run, out, fixes, c = self.run_with(answers)
+        self.assertEqual(run["total"], 2)
+        final = self.db.get("VISRUN", run["id"])
+        self.assertEqual(final["status"], "done")
+        summ = final["summary"]
+        self.assertEqual(summ["overall"]["named"], 1)
+        self.assertEqual(summ["overall"]["rate"], 0.5)
+        self.assertEqual(summ["city"]["Chennai"]["named"], 0)
+        self.assertEqual(summ["competitors"][0]["name"], "Kalyan Silks")
+        self.assertAlmostEqual(final["costUsd"], 0.042, places=3)
+        ids = [f["id"] for f in fixes]
+        self.assertIn("content-readymade-blouses-chennai", ids)
+        self.assertNotIn("content-readymade-blouses-kochi", ids)
+        # Justdial was cited with AADYA in the Kochi answer, so no listing fix.
+        self.assertFalse(any(i.startswith("source-justdial") for i in ids))
+
+    def test_budget_stops_run(self):
+        self.db.put("CONFIG", "visspend", {"month": dt.datetime.now(IST).strftime("%Y-%m"), "usd": 14.99})
+
+        def answers(q):
+            return "Kalyan Silks.", []
+        run, out, fixes, c = self.run_with(answers, cap=15)
+        final = self.db.get("VISRUN", run["id"])
+        self.assertEqual(final["status"], "done")
+        self.assertEqual(final["done"], 1)  # second question stopped by the cap
+        self.assertTrue(any("budget" in e for e in final["errors"]))
+
+    def test_listing_fix_when_competitors_cited_and_not_aadya(self):
+        def answers(q):
+            return "Kalyan Silks is best.", [{"url": "https://www.justdial.com/x"}]
+        run, out, fixes, c = self.run_with(answers)
+        lst = [f for f in fixes if f["id"] == "source-justdial.com"]
+        self.assertEqual(len(lst), 1)
+        self.assertEqual(lst[0]["type"], "listing")
+        self.assertEqual(fixes[0]["status"], "open")
+
+    def test_weekly_due_once_per_day(self):
+        c = cfg()
+        sun = dt.datetime(2026, 12, 20, 2, 0, tzinfo=IST)
+        self.assertTrue(visibility.weekly_due(c, sun))
+        self.assertFalse(visibility.weekly_due(c, sun - dt.timedelta(days=1)))
+        self.db.put("VISRUN", "2026-12-20T0200", {"status": "done"})
+        self.assertFalse(visibility.weekly_due(c, sun))
+
+
+if __name__ == "__main__":
+    unittest.main()

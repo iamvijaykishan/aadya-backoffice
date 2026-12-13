@@ -183,6 +183,22 @@ Resources:
       SecretString: '{"api_key":""}'
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
+  OpenAiSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/openai
+      Description: 'Optional OpenAI API key for ChatGPT visibility checks'
+      SecretString: '{"api_key":""}'
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
+  GeminiSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/gemini
+      Description: 'Optional Google AI Studio key for Gemini visibility checks'
+      SecretString: '{"api_key":""}'
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
   MediaConvertRole:
     Type: AWS::IAM::Role
     Properties:
@@ -238,7 +254,10 @@ Resources:
                 Resource: [!GetAtt PipelineBucket.Arn, !GetAtt ShootsBucket.Arn]
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
-                Resource: [!Ref MetaSecretArn, !Ref SessionSecret, !Ref GoogleSecret, !Ref WatiSecret, !Ref AiSecret]
+                Resource: [!Ref MetaSecretArn, !Ref SessionSecret, !Ref GoogleSecret, !Ref WatiSecret, !Ref AiSecret, !Ref OpenAiSecret, !Ref GeminiSecret]
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:aadya-backoffice-tick
               - Effect: Allow
                 Action: secretsmanager:PutSecretValue
                 Resource: !Ref GoogleSecret
@@ -271,6 +290,8 @@ Resources:
           GOOGLE_SECRET: !Ref GoogleSecret
           WATI_SECRET: !Ref WatiSecret
           AI_SECRET: !Ref AiSecret
+          OPENAI_SECRET: !Ref OpenAiSecret
+          GEMINI_SECRET: !Ref GeminiSecret
           ORIGIN_SECRET: !Ref OriginSecret
           MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
@@ -323,6 +344,8 @@ Resources:
           GOOGLE_SECRET: !Ref GoogleSecret
           WATI_SECRET: !Ref WatiSecret
           AI_SECRET: !Ref AiSecret
+          OPENAI_SECRET: !Ref OpenAiSecret
+          GEMINI_SECRET: !Ref GeminiSecret
           ORIGIN_SECRET: !Ref OriginSecret
           MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
@@ -353,6 +376,8 @@ Resources:
           GOOGLE_SECRET: !Ref GoogleSecret
           WATI_SECRET: !Ref WatiSecret
           AI_SECRET: !Ref AiSecret
+          OPENAI_SECRET: !Ref OpenAiSecret
+          GEMINI_SECRET: !Ref GeminiSecret
           ORIGIN_SECRET: !Ref OriginSecret
           MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]

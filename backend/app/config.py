@@ -14,7 +14,7 @@ def _merge(base, saved):
     return out
 
 
-DEFAULTS = {"app": defaults.APP, "rules": defaults.RULES, "social": defaults.SOCIAL}
+DEFAULTS = {"app": defaults.APP, "rules": defaults.RULES, "social": defaults.SOCIAL, "visibility": defaults.VISIBILITY}
 
 
 def get(name):

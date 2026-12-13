@@ -5,7 +5,7 @@ import os
 import re
 import traceback
 
-from . import auth, captions, config, db, gbp, meta, roster, secretstore, social, wati, youtube
+from . import auth, captions, config, db, gbp, meta, roster, secretstore, social, visibility, wati, youtube
 from .http import ApiError
 from .util import HttpError, body_of, iso, monday_of, new_id, now_ist, parse_iso, response, today_ist
 
@@ -67,7 +67,7 @@ def get_config(ev, **_):
 
 @route("PUT", "/api/config/{name}")
 def put_config(ev, name, **_):
-    if name not in ("app", "rules", "social"):
+    if name not in ("app", "rules", "social", "visibility"):
         raise HttpError(404, "Unknown settings section")
     data = body_of(ev)
     if name == "app" and "allowedEmails" in data and not data["allowedEmails"]:
@@ -870,6 +870,73 @@ def editor_confirm(ev, token, **_):
         r["version"] = int(d.get("version") or int(r.get("version", 1)) + 1)
         social.save_reel(r)
     return _confirm(r["id"])
+
+
+# ---------------- AI visibility ----------------
+
+def _kick_visibility():
+    """Start working on a new check straight away instead of waiting for the 5-minute job."""
+    try:
+        import boto3, json as _j
+        boto3.client("lambda").invoke(FunctionName=os.environ.get("TICK_FN", "aadya-backoffice-tick"),
+                                      InvocationType="Event", Payload=_j.dumps({"visibilityWork": True}).encode())
+    except Exception:
+        traceback.print_exc()
+
+
+@route("GET", "/api/visibility")
+def vis_overview(ev, **_):
+    return visibility.overview()
+
+
+@route("POST", "/api/visibility/run")
+def vis_run(ev, **_):
+    d = body_of(ev)
+    out = visibility.start_run("manual", force_all=bool(d.get("allLanguages")))
+    _kick_visibility()
+    return out
+
+
+@route("POST", "/api/visibility/cancel")
+def vis_cancel(ev, **_):
+    return visibility.cancel_run()
+
+
+@route("GET", "/api/visibility/runs")
+def vis_runs(ev, **_):
+    return {"runs": visibility.list_runs(20)}
+
+
+@route("GET", "/api/visibility/runs/{rid}")
+def vis_run_detail(ev, rid, **_):
+    r = db.get("VISRUN", rid)
+    if not r:
+        raise HttpError(404, "Check not found")
+    r.pop("queue", None)
+    r.pop("pk", None)
+    return {"run": r, "answers": visibility.answers(rid)}
+
+
+@route("POST", "/api/visibility/audit")
+def vis_audit(ev, **_):
+    return visibility.run_audit()
+
+
+@route("GET", "/api/visibility/fixes")
+def vis_fixes(ev, **_):
+    return {"fixes": visibility.build_fixes()}
+
+
+@route("PUT", "/api/visibility/fixes/{fid}")
+def vis_fix(ev, fid, **_):
+    return visibility.set_fix(fid, body_of(ev).get("status"))
+
+
+@route("POST", "/api/visibility/suggest-questions")
+def vis_suggest(ev, **_):
+    d = body_of(ev)
+    return {"questions": visibility.suggest_questions(config.get("visibility"), int(d.get("count") or 8),
+                                                      d.get("lang") or "English")}
 
 
 # ---------------- dispatcher ----------------

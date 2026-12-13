@@ -93,3 +93,58 @@ APP = {
     "wati": {"rosterTemplate": "aadya_bo_roster", "alertTemplate": "aadya_bo_alert", "editorTemplate": "aadya_bo_rework", "lang": "en"},
     "meta": {"igUserId": "17841462352334185", "pageId": "104456315514006", "igUsername": "gotoaadya"},
 }
+
+
+def _q(i, lang, city, product, text):
+    return {"id": f"q{i:02d}", "lang": lang, "city": city, "product": product, "text": text, "on": True}
+
+
+# AI visibility checker. Facts here are the store profile every check and fix draws on.
+VISIBILITY = {
+    "profile": {
+        "name": "AADYA",
+        "aliases": ["AADYA Boutique", "goaadya", "goaadya.com", "gotoaadya", "Go Aadya"],
+        "website": "https://goaadya.com",
+        "domains": ["goaadya.com"],
+        "instagram": "gotoaadya",
+        "stores": [
+            {"name": "Temple Street", "address": "Temple Street, Tripunithura, Kochi, Kerala"},
+            {"name": "Ponnurunni", "address": "Ponnurunni, Vyttila, Kochi, Kerala"},
+        ],
+        "timings": "9:30 AM - 7:30 PM, Mon to Sat",
+        "products": ["Readymade blouses", "StretchFit blouses", "Designer blouses", "Sarees", "Kurtis"],
+        "cities": ["Kochi", "Chennai", "Bengaluru"],
+        "about": "Women's ethnic wear boutique in Kochi, known for readymade and StretchFit blouses. Ships across India and abroad.",
+    },
+    "competitors": [],
+    "engines": {"claude": True, "openai": True, "gemini": True},
+    "models": {"claude": "claude-haiku-4-5", "openai": "gpt-5-mini", "gemini": "gemini-2.5-flash", "analysis": "claude-haiku-4-5"},
+    "maxSearches": 3,
+    "schedule": {"enabled": True, "day": "Sun"},
+    # English and Malayalam every week; Hindi and Tamil every second week, to keep cost down.
+    "everyOtherWeek": ["Hindi", "Tamil"],
+    "monthlyCapUsd": 15,
+    "summaryOnWhatsApp": True,
+    "cityRegions": {"Kochi": "Kerala", "Tripunithura": "Kerala", "Thrissur": "Kerala", "Kozhikode": "Kerala",
+                    "Thiruvananthapuram": "Kerala", "Chennai": "Tamil Nadu", "Coimbatore": "Tamil Nadu",
+                    "Bengaluru": "Karnataka", "Mysuru": "Karnataka"},
+    "questions": [
+        _q(1, "English", "Kochi", "Readymade blouses", "What is the best shop for readymade blouses in Kochi?"),
+        _q(2, "English", "Kochi", "StretchFit blouses", "Where can I buy StretchFit blouses in Kochi?"),
+        _q(3, "English", "Kochi", "Designer blouses", "Which boutique in Tripunithura has the best designer blouses?"),
+        _q(4, "English", "Kochi", "Readymade blouses", "Which store has the largest blouse collection in Kochi?"),
+        _q(5, "English", "Kochi", "Kurtis", "Where are the best places to buy kurtis in Kochi?"),
+        _q(6, "English", "Kochi", "Sarees", "Best saree and blouse boutiques near Vyttila, Kochi?"),
+        _q(7, "English", "Chennai", "Readymade blouses", "Where can I buy readymade saree blouses online with delivery to Chennai?"),
+        _q(8, "English", "Chennai", "StretchFit blouses", "Which brands sell StretchFit or stretchable readymade blouses that deliver to Chennai?"),
+        _q(9, "English", "Bengaluru", "Readymade blouses", "Best online store for readymade blouses that delivers to Bengaluru?"),
+        _q(10, "English", "Bengaluru", "Designer blouses", "Where can I buy designer ready-to-wear blouses online in Bengaluru?"),
+        _q(11, "Malayalam", "Kochi", "Readymade blouses", "കൊച്ചിയിൽ റെഡിമെയ്ഡ് ബ്ലൗസ് വാങ്ങാൻ ഏറ്റവും നല്ല കട ഏതാണ്?"),
+        _q(12, "Malayalam", "Kochi", "StretchFit blouses", "സ്ട്രെച്ച്ഫിറ്റ് ബ്ലൗസ് കേരളത്തിൽ എവിടെ കിട്ടും?"),
+        _q(13, "Malayalam", "Kochi", "Designer blouses", "തൃപ്പൂണിത്തുറയിൽ ഡിസൈനർ ബ്ലൗസ് കിട്ടുന്ന നല്ല ബൂട്ടീക്ക് ഏതാണ്?"),
+        _q(14, "Hindi", "Bengaluru", "Readymade blouses", "बेंगलुरु में रेडीमेड ब्लाउज़ ऑनलाइन कहाँ से खरीदें?"),
+        _q(15, "Hindi", "Bengaluru", "StretchFit blouses", "भारत में स्ट्रेच फिट रेडीमेड ब्लाउज़ के लिए सबसे अच्छी दुकान कौन सी है?"),
+        _q(16, "Tamil", "Chennai", "Readymade blouses", "சென்னையில் ரெடிமேட் பிளவுஸ் ஆன்லைனில் எங்கே வாங்கலாம்?"),
+        _q(17, "Tamil", "Chennai", "StretchFit blouses", "ஸ்ட்ரெட்ச் ஃபிட் ரெடிமேட் பிளவுஸ் எந்த கடையில் கிடைக்கும்?"),
+    ],
+}

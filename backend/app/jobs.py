@@ -9,7 +9,7 @@ nightly (02:00 IST): save Instagram's online-followers data (Instagram keeps onl
 import datetime as dt
 import traceback
 
-from . import config, db, meta, social
+from . import config, db, meta, social, visibility
 from .http import ApiError
 from .util import iso, now_ist
 
@@ -36,6 +36,8 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("visibilityWork"):
+        return vis_work(300)
     if not db.acquire_lock("tick", 590):
         return {"skipped": "another run is in progress"}
     try:
@@ -106,11 +108,29 @@ def _tick():
                         social.notify(app, "alert", {"message": f"Google post failed for {', '.join(bad)}: {r.get('title')}"})
                 except ApiError as e:
                     social.notify(app, "alert", {"message": f"Google post failed: {e}"})
-    return {"ingested": len(added), "started": started, "advanced": advanced, "google": google}
+    vis = vis_work(200) if visibility.active_run() else None
+    return {"ingested": len(added), "started": started, "advanced": advanced, "google": google, "visibility": vis}
+
+
+def vis_work(seconds):
+    if not db.acquire_lock("vis", seconds + 30):
+        return {"skipped": "visibility check already running"}
+    try:
+        return visibility.work(seconds)
+    except Exception:
+        traceback.print_exc()
+        return {"error": "visibility work failed"}
+    finally:
+        db.release_lock("vis")
 
 
 def nightly(event=None, context=None):
     app, s = config.get("app"), config.get("social")
+    try:
+        if visibility.weekly_due():
+            visibility.start_run("weekly")
+    except Exception:
+        traceback.print_exc()
     ig = app["meta"]["igUserId"]
     report = {}
     try:

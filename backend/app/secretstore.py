@@ -15,6 +15,8 @@ NAMES = {
     "google": os.environ.get("GOOGLE_SECRET", "aadya/google/oauth"),
     "wati": os.environ.get("WATI_SECRET", "aadya/wati"),
     "ai": os.environ.get("AI_SECRET", "aadya/anthropic"),
+    "openai": os.environ.get("OPENAI_SECRET", "aadya/openai"),
+    "gemini": os.environ.get("GEMINI_SECRET", "aadya/gemini"),
 }
 
 
