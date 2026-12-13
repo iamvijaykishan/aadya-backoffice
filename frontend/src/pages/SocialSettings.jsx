@@ -78,7 +78,7 @@ export default function SocialSettings() {
             <div className="small">Each approved reel gets a 30-second clip. On the days below, one reel goes to each store: the clip into Photos &amp; Videos, plus an Update post with its cover photo and a Shop or Call button.</div>
             {!c.trim?.configured && <div className="note warn small">Video trimming isn't switched on on the server yet.</div>}
             <div className="row">
-              <button disabled={busy || !c.google.clientSecret} onClick={connectGbp}>{c.google.business ? 'Reconnect Google' : 'Connect Google (aadyatrends4u@gmail.com)'}</button>
+              <button disabled={busy || !c.google.clientSecret} onClick={connectGbp}>{c.google.business ? 'Reconnect Google' : 'Connect Google (the account that manages both stores)'}</button>
               {c.google.business && <button disabled={busy} onClick={loadStores}>Load my store profiles</button>}
             </div>
             {(g.locations || []).map((l) => (
