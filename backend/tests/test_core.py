@@ -484,3 +484,17 @@ class GoogleTests(unittest.TestCase):
         with mock.patch.object(soc, "list_reels", return_value=[{"id": "x", "slug": "premium-plain-silk-sleeveless"}]):
             soc.rename_for_product(r)
         self.assertEqual(r["slug"], "premium-plain-silk-sleeveless-2")
+
+    def test_add_youtube_to_posted_reel(self):
+        from app import social as soc
+        r = {"id": "r1", "status": "published", "publishedAt": "2026-12-13T18:45:00+05:30", "videoKey": "5-published/x.mp4",
+             "steps": {"ig": {"state": "done", "permalink": "p"}, "yt": {"state": "skipped"}}}
+        with mock.patch.object(soc, "save_reel", side_effect=lambda x: x):
+            r = soc.add_youtube(r)
+            self.assertEqual((r["status"], r["steps"]["yt"]["state"]), ("publishing", "todo"))
+            with mock.patch.object(soc.youtube, "configured", return_value=True), mock.patch.object(soc.youtube, "connected", return_value=True), \
+                 mock.patch.object(soc, "head", return_value={"ContentLength": 10}), mock.patch.object(soc.youtube, "upload", return_value="vid1"), \
+                 mock.patch.object(soc, "move_to") as mv:
+                r = soc.advance(r, {"meta": {"igUserId": "1", "pageId": "2"}, "googleClientId": "c"}, {})
+        self.assertEqual((r["status"], r["steps"]["yt"]["videoId"], r["publishedAt"]), ("published", "vid1", "2026-12-13T18:45:00+05:30"))
+        mv.assert_not_called()

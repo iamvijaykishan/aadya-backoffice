@@ -351,6 +351,10 @@ def advance(r, app_cfg, social):
                 except ApiError as e:
                     steps["yt"]["state"], steps["yt"]["error"] = "failed", e.message
         pending = [k for k, v in steps.items() if v["state"] in ("todo", "processing")]
+        if not pending and r.pop("addingOnly", None):
+            r["status"] = "published"      # extra platform added to an already-posted reel: keep its date and file
+            save_reel(r)
+            return r
         if not pending:
             r["status"] = "published"
             r["publishedAt"] = iso(now_ist())
@@ -369,6 +373,18 @@ def advance(r, app_cfg, social):
             r["status"] = "failed"
         save_reel(r)
         return r
+
+
+def add_youtube(r):
+    """Queue a YouTube upload for a reel that is already on Instagram (e.g. YouTube was connected later)."""
+    if r["status"] != "published":
+        raise ApiError(400, "Only posted reels can be sent to YouTube this way")
+    if (r.get("steps") or {}).get("yt", {}).get("state") == "done":
+        raise ApiError(400, "This reel is already on YouTube")
+    r.setdefault("steps", {})["yt"] = {"state": "todo"}
+    r.setdefault("platforms", {})["youtube"] = True
+    r["status"], r["addingOnly"], r["attempts"] = "publishing", True, 0
+    return save_reel(r)
 
 
 def notify(app_cfg, kind, params, numbers=None):

@@ -150,6 +150,9 @@ export default function Compose() {
               ))}
               {r.lastError && <div className="note danger small">{r.lastError}</div>}
               {r.permalink && <a href={r.permalink} target="_blank" rel="noreferrer">View on Instagram ↗</a>}
+              {r.status === 'published' && r.steps?.yt?.state !== 'done' && (
+                <button disabled={busy} onClick={() => run(async () => { const n = await api(`/reels/${r.id}/youtube-now`, { method: 'POST' }); setR(n) }, 'Queued for YouTube (uploads within 5 minutes)')}>Post to YouTube now</button>)}
+              {r.steps?.yt?.videoId && <a href={`https://studio.youtube.com/video/${r.steps.yt.videoId}/edit`} target="_blank" rel="noreferrer">Open in YouTube Studio ↗</a>}
               {r.status === 'failed' && <button className="primary" disabled={busy} onClick={retry}>Retry</button>}
             </section>
           )}

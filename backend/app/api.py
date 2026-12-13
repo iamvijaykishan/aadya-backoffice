@@ -634,6 +634,14 @@ def reel_mark_posted(ev, rid, **_):
     return saved
 
 
+@route("POST", "/api/reels/{rid}/youtube-now")
+def reel_youtube_now(ev, rid, **_):
+    """Send an already-posted reel to YouTube Shorts; the next background run (within 5 minutes) uploads it."""
+    if not youtube.connected():
+        raise HttpError(400, "Connect YouTube in Settings first")
+    return social.add_youtube(social.get_reel(rid))
+
+
 @route("GET", "/api/gbp/locations")
 def gbp_locations(ev, **_):
     """Store profiles the connected Google account manages, to pick from in Settings."""
