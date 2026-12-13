@@ -3,7 +3,7 @@ import { createContext, useContext, useState } from 'react'
 // Interface words in English, Malayalam and Hindi. Missing keys fall back to English.
 const T = {
   en: {
-    roster: 'Staff roster', social: 'Social media', settings: 'Settings', signOut: 'Sign out',
+    roster: 'Staff Schedule', social: 'Content Publishing', settings: 'Settings', signOut: 'Sign out',
     week: 'Week', leave: 'Leave and comp-offs', calendar: 'Store calendar', staff: 'Staff', rules: 'Rules and sites',
     pipeline: 'Pipeline', socialCalendar: 'Calendar', queue: 'Queue and best times', library: 'Media library',
     publish: 'Publish roster', republish: 'Publish changes', generate: 'Rebuild from rules', travel: 'Auto charges',
@@ -17,7 +17,7 @@ const T = {
     connections: 'Connections', preview: 'Preview', status: 'Status', home: 'Home site', phone: 'WhatsApp number'
   },
   ml: {
-    roster: 'സ്റ്റാഫ് റോസ്റ്റർ', social: 'സോഷ്യൽ മീഡിയ', settings: 'ക്രമീകരണങ്ങൾ', signOut: 'സൈൻ ഔട്ട്',
+    roster: 'സ്റ്റാഫ് ഷെഡ്യൂൾ', social: 'കണ്ടന്റ് പബ്ലിഷിംഗ്', settings: 'ക്രമീകരണങ്ങൾ', signOut: 'സൈൻ ഔട്ട്',
     week: 'ആഴ്ച', leave: 'അവധിയും കോമ്പ്-ഓഫും', calendar: 'കട കലണ്ടർ', staff: 'സ്റ്റാഫ്', rules: 'നിയമങ്ങളും സ്ഥലങ്ങളും',
     pipeline: 'പൈപ്പ്‌ലൈൻ', socialCalendar: 'കലണ്ടർ', queue: 'ക്യൂവും മികച്ച സമയവും', library: 'മീഡിയ ലൈബ്രറി',
     publish: 'റോസ്റ്റർ അയയ്ക്കുക', republish: 'മാറ്റങ്ങൾ അയയ്ക്കുക', generate: 'നിയമപ്രകാരം വീണ്ടും തയ്യാറാക്കുക', travel: 'ഓട്ടോ ചാർജ്',
@@ -31,7 +31,7 @@ const T = {
     connections: 'കണക്ഷനുകൾ', preview: 'പ്രിവ്യൂ', status: 'നില', home: 'സ്വന്തം സ്ഥലം', phone: 'വാട്‌സ്ആപ്പ് നമ്പർ'
   },
   hi: {
-    roster: 'स्टाफ रोस्टर', social: 'सोशल मीडिया', settings: 'सेटिंग्स', signOut: 'साइन आउट',
+    roster: 'स्टाफ शेड्यूल', social: 'कंटेंट पब्लिशिंग', settings: 'सेटिंग्स', signOut: 'साइन आउट',
     week: 'सप्ताह', leave: 'छुट्टी और कॉम्प-ऑफ', calendar: 'स्टोर कैलेंडर', staff: 'स्टाफ', rules: 'नियम और स्थान',
     pipeline: 'पाइपलाइन', socialCalendar: 'कैलेंडर', queue: 'कतार और सबसे अच्छा समय', library: 'मीडिया लाइब्रेरी',
     publish: 'रोस्टर भेजें', republish: 'बदलाव भेजें', generate: 'नियमों से फिर बनाएं', travel: 'ऑटो खर्च',

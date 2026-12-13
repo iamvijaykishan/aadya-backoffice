@@ -42,7 +42,7 @@ export function SocialHead({ sub, onUpload, extra }) {
   const { t } = useT()
   return (
     <div className="head">
-      <div><h1>Social Media Publisher</h1>{sub && <div className="sub">{sub}</div>}</div>
+      <div><h1>{t('social')}</h1>{sub && <div className="sub">{sub}</div>}</div>
       <div className="row"><Followers />{extra}{onUpload && <button className="primary" onClick={onUpload}>{t('upload')}</button>}</div>
     </div>
   )
