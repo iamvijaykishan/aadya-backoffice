@@ -435,12 +435,12 @@ export function VisSetup() {
       <div className="grid g2">
         <section className="card">
           <h2>Store profile</h2>
-          <label>Name<input value={p.name} onChange={(e) => setP('name', e.target.value)} /></label>
-          <label>Other names AI might use (comma separated)<input value={csv(p.aliases)} onChange={(e) => setP('aliases', uncsv(e.target.value))} /></label>
-          <label>Website<input value={p.website} onChange={(e) => setP('website', e.target.value)} /></label>
-          <label>About (one or two lines, used to tell AADYA apart from other shops)<textarea rows={3} value={p.about} onChange={(e) => setP('about', e.target.value)} /></label>
-          <label>Cities to check (comma separated)<input value={csv(p.cities)} onChange={(e) => setP('cities', uncsv(e.target.value))} /></label>
-          <label>Products (comma separated)<input value={csv(p.products)} onChange={(e) => setP('products', uncsv(e.target.value))} /></label>
+          <label className="field">Name<input value={p.name} onChange={(e) => setP('name', e.target.value)} /></label>
+          <label className="field">Other names AI might use (comma separated)<input value={csv(p.aliases)} onChange={(e) => setP('aliases', uncsv(e.target.value))} /></label>
+          <label className="field">Website<input value={p.website} onChange={(e) => setP('website', e.target.value)} /></label>
+          <label className="field">About (one or two lines, used to tell AADYA apart from other shops)<textarea rows={3} value={p.about} onChange={(e) => setP('about', e.target.value)} /></label>
+          <label className="field">Cities to check (comma separated)<input value={csv(p.cities)} onChange={(e) => setP('cities', uncsv(e.target.value))} /></label>
+          <label className="field">Products (comma separated)<input value={csv(p.products)} onChange={(e) => setP('products', uncsv(e.target.value))} /></label>
         </section>
         <section className="card">
           <h2>Competitors</h2>
@@ -455,26 +455,26 @@ export function VisSetup() {
           {(c.competitors || []).length < 10 && <button className="sm" style={{ alignSelf: 'flex-start' }} onClick={() => setC({ ...c, competitors: [...(c.competitors || []), { name: '', aliases: [] }] })}>Add competitor</button>}
           <h2 style={{ marginTop: 8 }}>Engines and schedule</h2>
           {Object.entries(ENGINES).map(([k, label]) => (
-            <label key={k} className="row" style={{ gap: 8 }}>
+            <label key={k} className="check">
               <input type="checkbox" checked={c.engines[k] !== false} onChange={(e) => setC({ ...c, engines: { ...c.engines, [k]: e.target.checked } })} />
               {label} {keys[k] ? <span className="badge teal">key added</span> : <span className="badge warn">no key yet</span>}
             </label>
           ))}
           <div className="row">
-            <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={c.schedule.enabled} onChange={(e) => setC({ ...c, schedule: { ...c.schedule, enabled: e.target.checked } })} />Run every</label>
+            <label className="check"><input type="checkbox" checked={c.schedule.enabled} onChange={(e) => setC({ ...c, schedule: { ...c.schedule, enabled: e.target.checked } })} />Run every</label>
             <select aria-label="Day" value={c.schedule.day} onChange={(e) => setC({ ...c, schedule: { ...c.schedule, day: e.target.value } })}>{DAYS.map((x) => <option key={x}>{x}</option>)}</select>
             <span className="small muted">at 2 am</span>
           </div>
-          <label>Monthly AI spend cap (USD)<input type="number" min="1" max="200" value={c.monthlyCapUsd} onChange={(e) => setC({ ...c, monthlyCapUsd: Number(e.target.value) })} /></label>
+          <label className="field">Monthly AI spend cap (USD)<input type="number" min="1" max="200" value={c.monthlyCapUsd} onChange={(e) => setC({ ...c, monthlyCapUsd: Number(e.target.value) })} /></label>
           <div className="row" style={{ gap: 8 }}>
             <span className="small">Every other week only:</span>
             {LANGS.map((l) => (
-              <label key={l} className="row small" style={{ gap: 4 }}>
+              <label key={l} className="check small">
                 <input type="checkbox" checked={(c.everyOtherWeek || []).includes(l)} onChange={(e) => setC({ ...c, everyOtherWeek: e.target.checked ? [...(c.everyOtherWeek || []), l] : c.everyOtherWeek.filter((x) => x !== l) })} />{l}
               </label>
             ))}
           </div>
-          <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={!!c.summaryOnWhatsApp} onChange={(e) => setC({ ...c, summaryOnWhatsApp: e.target.checked })} />Send the weekly summary on WhatsApp</label>
+          <label className="check"><input type="checkbox" checked={!!c.summaryOnWhatsApp} onChange={(e) => setC({ ...c, summaryOnWhatsApp: e.target.checked })} />Send the weekly summary on WhatsApp</label>
         </section>
       </div>
       <section className="card">

@@ -171,3 +171,7 @@ table.t td { padding: 9px 8px; border-bottom: 1px solid var(--surface); vertical
 .gclip input[type=range] { width: 100%; accent-color: var(--brand); }
 .gstore { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px; align-items: center; }
 @media (max-width: 800px) { .gstore { grid-template-columns: 1fr; } }
+
+/* AI Visibility: compact controls inside rows and tables */
+.row > select, td > select { width: auto; }
+td > input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; accent-color: var(--brand); }
