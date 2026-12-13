@@ -259,3 +259,11 @@ class DraftTests(unittest.TestCase):
         self.assertIn("+918848653302", d["code"])
         with self.assertRaises(visibility.ApiError):
             self.drafts.apply("audit-orgschema")  # snippets are pasted by hand
+
+
+class RematchTests(unittest.TestCase):
+    def test_new_competitor_found_in_saved_answer(self):
+        c = cfg(competitors=[{"name": "Binks", "aliases": []}, {"name": "The Blouse House", "aliases": []}])
+        item = {"answer": "Try Binks online or The Blouse House in Kochi.", "sources": [], "stores": ["Binks", "The Blouse House"],
+                "named": False, "competitors": []}
+        self.assertEqual(visibility.rematch(item, c)["competitors"], ["Binks", "The Blouse House"])

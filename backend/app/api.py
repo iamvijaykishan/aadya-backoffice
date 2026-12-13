@@ -897,6 +897,15 @@ def vis_run(ev, **_):
     return out
 
 
+@route("POST", "/api/visibility/rescore")
+def vis_rescore(ev, **_):
+    """Re-match the latest check against the current competitor list (no AI calls)."""
+    run = visibility.latest_run(done_only=True)
+    if not run:
+        raise HttpError(400, "No finished check yet")
+    return {"summary": visibility.rescore(run["sk"])}
+
+
 @route("POST", "/api/visibility/cancel")
 def vis_cancel(ev, **_):
     return visibility.cancel_run()

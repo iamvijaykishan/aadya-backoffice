@@ -71,11 +71,8 @@ def tick(event=None, context=None):
         return {"ok": True, "model": model, "costUsd": round(cost + c2, 4), "named": summ["named"],
                 "stores": summ["stores"], "domains": summ["domains"], "answer": answer[:600]}
     if isinstance(event, dict) and event.get("visRescore"):
-        # Recalculate a finished check's scores after a scoring change (no new AI calls).
-        run = db.get("VISRUN", event["visRescore"])
-        run["summary"] = visibility.score(visibility.answers(run["sk"]), config.get("visibility"))
-        db.put("VISRUN", run["sk"], {k: v for k, v in run.items() if k not in ("pk", "sk")})
-        return {"rescored": run["sk"], "share": run["summary"]["share"]}
+        summ = visibility.rescore(event["visRescore"])
+        return {"rescored": event["visRescore"], "competitors": summ["competitors"][:8]}
     if isinstance(event, dict) and event.get("visibilityWork"):
         return vis_work(300)
     if not db.acquire_lock("tick", 590):

@@ -476,6 +476,30 @@ def source_map(items, cfg):
     return sorted(out, key=lambda e: -e["answers"])[:40]
 
 
+def rematch(item, cfg):
+    """Re-match a saved answer against the current competitor list (no AI call)."""
+    if item.get("error"):
+        return item
+    data = {"stores": [{"name": n} for n in item.get("stores") or []], "brand_named": item.get("named"),
+            "brand_position": item.get("position"), "brand_said": item.get("said"), "brand_sentiment": item.get("sentiment")}
+    fresh = summarise_answer(item.get("answer") or "", item.get("sources") or [], data, cfg)
+    item["competitors"] = fresh["competitors"]
+    return item
+
+
+def rescore(run_id):
+    cfg = config.get("visibility")
+    items = []
+    for a in answers(run_id):
+        a = rematch(a, cfg)
+        db.put("VISANS", f"{run_id}#{a['qid']}#{a['engine']}", {k: v for k, v in a.items() if k not in ("pk", "sk")})
+        items.append(a)
+    run = db.get("VISRUN", run_id)
+    run["summary"] = score(items, cfg)
+    db.put("VISRUN", run_id, {k: v for k, v in run.items() if k not in ("pk", "sk")})
+    return run["summary"]
+
+
 def finish(run):
     cfg = config.get("visibility")
     items = answers(run["id"])

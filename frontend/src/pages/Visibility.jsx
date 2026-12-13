@@ -140,8 +140,10 @@ export default function Visibility() {
   const delta = (a, b) => (b == null || a == null ? '' : (a - b >= 0 ? '+' : '') + Math.round((a - b) * 100) + ' pts vs last')
   const addComp = (name) => run(async () => {
     const comps = [...(d.config.competitors || []), { name, aliases: [] }]
-    await api('/config/visibility', { method: 'PUT', body: { competitors: comps } }); ov.reload()
-  }, `${name} added to competitors. It's counted from the next check.`)
+    await api('/config/visibility', { method: 'PUT', body: { competitors: comps } })
+    await api('/visibility/rescore', { method: 'POST' }).catch(() => {})
+    ov.reload()
+  }, `${name} added to competitors`)
 
   return (
     <>
@@ -428,7 +430,10 @@ export function VisSetup() {
     const items = (Array.isArray(q) ? q : [q]).map((x) => ({ ...x, id: 'q' + String(++n).padStart(2, '0') }))
     return { ...cur, questions: [...cur.questions, ...items] }
   })
-  const save = () => run(async () => { const out = await api('/config/visibility', { method: 'PUT', body: c }); setC(out) }, 'Saved. The next check uses these settings.')
+  const save = () => run(async () => {
+    const out = await api('/config/visibility', { method: 'PUT', body: c }); setC(out)
+    await api('/visibility/rescore', { method: 'POST' }).catch(() => {})  // competitor changes show straight away
+  }, 'Saved. Competitor changes show on the Overview now; other changes apply from the next check.')
   const suggest = () => run(async () => {
     const r = await api('/visibility/suggest-questions', { method: 'POST', body: { lang: sLang, count: 8 } })
     addQ(r.questions)
