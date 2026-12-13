@@ -307,6 +307,8 @@ export function VisFixes() {
   const set = (f, status) => run(async () => { await api('/visibility/fixes/' + encodeURIComponent(f.id), { method: 'PUT', body: { status } }); fx.reload() },
     status === 'done' ? 'Marked done. The next check measures the effect.' : status === 'dismissed' ? 'Dismissed' : 'Reopened')
   const outreach = all.filter((f) => ['listing', 'outreach'].includes(f.type))
+  const [drafting, setDrafting] = useState(null)
+  const cardProps = { busy, set, onDraft: setDrafting }
   return (
     <>
       <Head sub="Ranked by expected impact against effort. Built from the last check and the store audit." />
@@ -314,8 +316,8 @@ export function VisFixes() {
       {!fx.data ? <Loading error={fx.error} /> : !all.length ? <div className="empty">No fixes yet. Run a check and the store audit first.</div> : (
         <>
           <h2>Top 5 this week</h2>
-          <div className="stack">{open.slice(0, 5).map((f, i) => <FixCard key={f.id} f={f} n={i + 1} busy={busy} set={set} />)}</div>
-          {open.length > 5 && <><h2 style={{ marginTop: 8 }}>More fixes</h2><div className="stack">{open.slice(5).map((f, i) => <FixCard key={f.id} f={f} n={i + 6} busy={busy} set={set} />)}</div></>}
+          <div className="stack">{open.slice(0, 5).map((f, i) => <FixCard key={f.id} f={f} n={i + 1} {...cardProps} />)}</div>
+          {open.length > 5 && <><h2 style={{ marginTop: 8 }}>More fixes</h2><div className="stack">{open.slice(5).map((f, i) => <FixCard key={f.id} f={f} n={i + 6} {...cardProps} />)}</div></>}
           {outreach.length > 0 && (
             <section className="card">
               <h2>Outreach list</h2>
@@ -325,14 +327,17 @@ export function VisFixes() {
             </section>
           )}
           {closed.length > 0 && <button className="sm linkish" style={{ alignSelf: 'flex-start' }} onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} done and dismissed ({closed.length})</button>}
-          {showDone && <div className="stack">{closed.map((f) => <FixCard key={f.id} f={f} busy={busy} set={set} />)}</div>}
+          {showDone && <div className="stack">{closed.map((f) => <FixCard key={f.id} f={f} {...cardProps} />)}</div>}
+          {drafting && <DraftModal fix={drafting} shopify={fx.data.shopify} onClose={() => { setDrafting(null); fx.reload() }} />}
         </>
       )}
     </>
   )
 }
 
-function FixCard({ f, n, busy, set }) {
+const DRAFT_LABEL = { drafted: 'Draft ready', applied: 'Applied to Shopify', partly: 'Partly applied', undone: 'Undone' }
+
+function FixCard({ f, n, busy, set, onDraft }) {
   return (
     <section className="card" style={{ gap: 6, opacity: f.status === 'open' ? 1 : 0.6 }}>
       <div className="row between">
@@ -341,6 +346,7 @@ function FixCard({ f, n, busy, set }) {
           <span className="badge">{TYPE[f.type] || f.type}</span>
           <span className="badge teal">Impact {f.impact}/10</span>
           <span className="badge">Effort {f.effort}/5</span>
+          {f.draft && <span className={'badge ' + (f.draft === 'applied' ? 'solid' : 'teal')}>{DRAFT_LABEL[f.draft] || f.draft}</span>}
         </span>
       </div>
       <span className="small muted">{f.reason}</span>
@@ -348,8 +354,9 @@ function FixCard({ f, n, busy, set }) {
       {f.evidence?.length > 0 && f.type === 'store' && <span className="small muted">Examples: {f.evidence.slice(0, 5).join(' · ')}</span>}
       {f.evidence?.length > 0 && f.type === 'content' && <span className="small muted">Named instead: {f.evidence.join(', ')}</span>}
       <div className="row">
+        <button className="sm primary" onClick={() => onDraft(f)}>{f.draft ? 'Open draft' : 'Draft the fix'}</button>
         {f.status === 'open' ? <>
-          <button className="sm primary" disabled={busy} onClick={() => set(f, 'done')}>Mark done</button>
+          <button className="sm" disabled={busy} onClick={() => set(f, 'done')}>Mark done</button>
           <button className="sm" disabled={busy} onClick={() => set(f, 'dismissed')}>Dismiss</button>
         </> : <button className="sm" disabled={busy} onClick={() => set(f, 'open')}>Reopen</button>}
       </div>
@@ -514,5 +521,103 @@ export function VisSetup() {
         </table>
       </section>
     </>
+  )
+}
+
+
+// ---------------- drafting a fix ----------------
+
+function Copy({ text, label = 'Copy' }) {
+  const [ok, setOk] = useState(false)
+  return <button className="sm" onClick={() => { navigator.clipboard?.writeText(text || ''); setOk(true); setTimeout(() => setOk(false), 1500) }}>{ok ? 'Copied' : label}</button>
+}
+
+function DraftModal({ fix, shopify, onClose }) {
+  const [d, setD] = useState(undefined)
+  const [run, busy] = useAction()
+  const [preview, setPreview] = useState(false)
+  useEffect(() => { api('/visibility/drafts/' + encodeURIComponent(fix.id)).then((r) => setD(r.draft)).catch(() => setD(null)) }, [fix.id])
+  const path = '/visibility/drafts/' + encodeURIComponent(fix.id)
+  const make = (more) => run(async () => setD((await api(path, { method: 'POST', body: { more } })).draft), more ? 'Next batch drafted' : 'Draft ready. Check it, then apply or copy.')
+  const saveEdits = () => run(async () => setD((await api(path, { method: 'PUT', body: d })).draft), 'Edits saved')
+  const apply = () => run(async () => { await api(path, { method: 'PUT', body: d }); setD((await api(path + '/apply', { method: 'POST' })).draft) }, 'Applied to Shopify')
+  const undo = () => run(async () => setD((await api(path + '/undo', { method: 'POST' })).draft), 'Undone in Shopify')
+  const canApply = d && ['page', 'products', 'alts'].includes(d.kind)
+  const applied = d && ['applied', 'partly'].includes(d.status)
+  const set = (k, v) => setD({ ...d, [k]: v })
+
+  return (
+    <Modal title={fix.title} onClose={onClose} width={860}>
+      {d === undefined ? <Loading /> : !d ? (
+        <div className="stack">
+          <p style={{ margin: 0 }}>{fix.action || fix.reason}</p>
+          <p className="small muted" style={{ margin: 0 }}>The AI writes the fix using only the store profile facts in Settings and your own product data. You review everything before anything changes.</p>
+          <div><button className="primary" disabled={busy} onClick={() => make(false)}>{busy ? 'Writing the draft… (about 20 seconds)' : 'Draft with AI'}</button></div>
+        </div>
+      ) : (
+        <div className="stack">
+          {d.status && <div className="row"><span className={'badge ' + (d.status === 'applied' ? 'solid' : 'teal')}>{DRAFT_LABEL[d.status] || d.status}</span>{d.updatedAt && <span className="small muted">Updated {fmtTime(d.updatedAt)}</span>}</div>}
+          {d.kind === 'page' && <>
+            <label className="field">Page title<input value={d.title} onChange={(e) => set('title', e.target.value)} /></label>
+            <label className="field">Web address (handle)<input value={d.handle} onChange={(e) => set('handle', e.target.value)} /></label>
+            <label className="field">Search description<input value={d.meta} onChange={(e) => set('meta', e.target.value)} /></label>
+            <div className="row between"><strong className="small">Page content</strong><span className="row"><button className="sm" onClick={() => setPreview(!preview)}>{preview ? 'Edit HTML' : 'Preview'}</button><Copy text={d.html} label="Copy HTML" /></span></div>
+            {preview ? <div className="note" style={{ maxHeight: 420, overflow: 'auto', background: '#fff', border: '1px solid var(--line)' }} dangerouslySetInnerHTML={{ __html: d.html }} />
+              : <textarea rows={16} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12 }} value={d.html} onChange={(e) => set('html', e.target.value)} />}
+            {d.applied?.pageId && <div className="note teal small">Created in Shopify as a hidden page ({d.applied.handle}). Publish it from Shopify admin › Online Store › Pages.</div>}
+          </>}
+          {d.kind === 'products' && <>
+            {!d.items?.length && <div className="note">{d.note}</div>}
+            {d.items?.map((it, idx) => (
+              <div key={it.id} className="card" style={{ gap: 6 }}>
+                <div className="row between"><strong className="small">{it.title}</strong>{d.applied?.products?.[it.id] && <span className="badge solid">applied</span>}</div>
+                <span className="small muted">Now: {it.before || '(empty)'}</span>
+                <textarea rows={6} style={{ fontSize: 13 }} value={it.html} onChange={(e) => setD({ ...d, items: d.items.map((x, j) => (j === idx ? { ...x, html: e.target.value } : x)) })} />
+              </div>
+            ))}
+            {d.remaining > 0 && <span className="small muted">{d.remaining} more products with short descriptions after these.</span>}
+          </>}
+          {d.kind === 'alts' && <>
+            <p style={{ margin: 0 }}>{d.note}</p>
+            <span className="small muted">Pattern: {d.pattern}. Example: “{d.items?.[0]?.example}”</span>
+            {d.left > 0 && <span className="small">{d.left} products still to do. Click Apply again for the next batch.</span>}
+          </>}
+          {d.kind === 'listing' && <>
+            {d.stores?.map((st) => (
+              <div key={st.name} className="card" style={{ gap: 4 }}>
+                <div className="row between"><strong className="small">{st.name}</strong><Copy text={`${st.name}\n${st.address}\nPhone: ${st.phone}\nWhatsApp: ${st.whatsapp}\nHours: ${st.hours}\n${st.website}`} /></div>
+                <span className="small">{st.address} · {st.phone} · WhatsApp {st.whatsapp} · {st.hours} · {st.website}</span>
+              </div>
+            ))}
+            <label className="field">Short description<input value={d.short} onChange={(e) => set('short', e.target.value)} /></label>
+            <label className="field">Long description<textarea rows={5} value={d.long} onChange={(e) => set('long', e.target.value)} /></label>
+            <div className="row"><Copy text={d.short} label="Copy short" /><Copy text={d.long} label="Copy long" /><Copy text={(d.categories || []).join(', ')} label="Copy categories" /><Copy text={(d.keywords || []).join(', ')} label="Copy keywords" /></div>
+            <span className="small muted">Categories: {(d.categories || []).join(', ')} · Keywords: {(d.keywords || []).join(', ')}</span>
+            {d.message && <><label className="field">Message to the site<textarea rows={6} value={d.message} onChange={(e) => set('message', e.target.value)} /></label><div><Copy text={d.message} label="Copy message" /></div></>}
+          </>}
+          {d.kind === 'message' && <>
+            <label className="field">English<textarea rows={4} value={d.english} onChange={(e) => set('english', e.target.value)} /></label>
+            <label className="field">Malayalam<textarea rows={4} value={d.malayalam} onChange={(e) => set('malayalam', e.target.value)} /></label>
+            <div className="row"><Copy text={d.english} label="Copy English" /><Copy text={d.malayalam} label="Copy Malayalam" /></div>
+          </>}
+          {d.kind === 'snippet' && <>
+            <div className="row between"><strong className="small">{d.title}</strong><Copy text={d.code} label="Copy code" /></div>
+            <textarea rows={12} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12 }} value={d.code} onChange={(e) => set('code', e.target.value)} />
+          </>}
+          {(d.kind === 'snippet' || d.kind === 'manual') && d.steps && <ol style={{ margin: 0, paddingLeft: 18 }} className="small">{d.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
+          {d.kind === 'manual' && d.examples?.length > 0 && <span className="small muted">Products: {d.examples.join(' · ')}</span>}
+          {d.note && d.kind !== 'alts' && <div className="note small">{d.note}</div>}
+          {canApply && !shopify && <div className="note warn small">Apply to Shopify switches on once the Shopify key is added (aadya/shopify). Until then, copy the draft into Shopify by hand.</div>}
+          <div className="row">
+            {canApply && <button className="primary" disabled={busy || !shopify || (d.kind === 'page' && d.applied?.pageId) || (d.status === 'applied' && d.kind !== 'products')} onClick={apply}>
+              {d.kind === 'page' ? 'Create hidden page in Shopify' : d.kind === 'alts' ? 'Apply next batch to Shopify' : 'Apply to Shopify'}</button>}
+            {applied && canApply && <button disabled={busy || !shopify} onClick={undo}>Undo in Shopify</button>}
+            {!['manual', 'alts'].includes(d.kind) && <button disabled={busy} onClick={saveEdits}>Save edits</button>}
+            {d.kind === 'products' && d.remaining > 0 && <button disabled={busy} onClick={() => make(true)}>Draft next batch</button>}
+            <button disabled={busy} onClick={() => make(false)}>{busy ? 'Working…' : 'Redraft'}</button>
+          </div>
+        </div>
+      )}
+    </Modal>
   )
 }

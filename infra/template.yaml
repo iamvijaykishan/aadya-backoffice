@@ -199,6 +199,14 @@ Resources:
       SecretString: '{"api_key":""}'
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
+  ShopifySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: aadya/shopify
+      Description: 'Shopify custom app (shop domain and Admin API token) for applying approved fixes'
+      SecretString: '{"shop":"","token":""}'
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
   MediaConvertRole:
     Type: AWS::IAM::Role
     Properties:
@@ -254,7 +262,7 @@ Resources:
                 Resource: [!GetAtt PipelineBucket.Arn, !GetAtt ShootsBucket.Arn]
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
-                Resource: [!Ref MetaSecretArn, !Ref SessionSecret, !Ref GoogleSecret, !Ref WatiSecret, !Ref AiSecret, !Ref OpenAiSecret, !Ref GeminiSecret]
+                Resource: [!Ref MetaSecretArn, !Ref SessionSecret, !Ref GoogleSecret, !Ref WatiSecret, !Ref AiSecret, !Ref OpenAiSecret, !Ref GeminiSecret, !Ref ShopifySecret]
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:aadya-backoffice-tick
@@ -292,6 +300,7 @@ Resources:
           AI_SECRET: !Ref AiSecret
           OPENAI_SECRET: !Ref OpenAiSecret
           GEMINI_SECRET: !Ref GeminiSecret
+          SHOPIFY_SECRET: !Ref ShopifySecret
           ORIGIN_SECRET: !Ref OriginSecret
           MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
@@ -346,6 +355,7 @@ Resources:
           AI_SECRET: !Ref AiSecret
           OPENAI_SECRET: !Ref OpenAiSecret
           GEMINI_SECRET: !Ref GeminiSecret
+          SHOPIFY_SECRET: !Ref ShopifySecret
           ORIGIN_SECRET: !Ref OriginSecret
           MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
@@ -378,6 +388,7 @@ Resources:
           AI_SECRET: !Ref AiSecret
           OPENAI_SECRET: !Ref OpenAiSecret
           GEMINI_SECRET: !Ref GeminiSecret
+          SHOPIFY_SECRET: !Ref ShopifySecret
           ORIGIN_SECRET: !Ref OriginSecret
           MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]

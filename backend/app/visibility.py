@@ -733,7 +733,8 @@ def build_fixes(run=None, audit=None, cfg=None):
                 "reason": f"No AI engine named AADYA in {len(arr)} answer(s): " + " | ".join(q[:70] for q in qs[:3]),
                 "action": f"Add or improve a {product or 'collection'} page that says AADYA delivers to {city}"
                           + (f", in {', '.join(langs)}" if langs else "") + ". Post about it on Instagram and the Business Profile.",
-                "evidence": rivals[:5], "impact": min(10, 2 + 2 * len(qs)), "effort": 3})
+                "evidence": rivals[:5], "impact": min(10, 2 + 2 * len(qs)), "effort": 3,
+                "product": product, "place": city, "cities": cities, "langs": langs, "questions": qs[:6]})
         # 2. Listing and review sites the engines trust for competitors but never for AADYA.
         own = tuple(cfg["profile"].get("domains") or ["-"])
         for s in source_map(items, cfg):
@@ -759,12 +760,14 @@ def build_fixes(run=None, audit=None, cfg=None):
                           "evidence": [], "impact": 8, "effort": 2})
     for f in (audit or {}).get("findings") or []:
         fixes.append({"id": "audit-" + f["id"], "type": "store", "title": f["title"], "reason": f["detail"],
-                      "action": f.get("fix") or "", "evidence": f.get("examples") or [],
+                      "action": f.get("fix") or "", "evidence": f.get("examples") or [], "check": f["id"],
                       "impact": AUDIT_IMPACT.get(f["severity"], 2) + (1 if f["area"] == "AI-readability" else 0),
                       "effort": AUDIT_EFFORT.get(f["id"], 2)})
     status = db.get("CONFIG", "visfixes") or {}
+    drafts = {d["sk"]: d.get("status") for d in db.query("VISDRAFT")}
     for f in fixes:
         f["status"] = status.get(f["id"], "open")
+        f["draft"] = drafts.get(f["id"])
         f["score"] = round(f["impact"] / f["effort"], 2)
     open_first = sorted(fixes, key=lambda f: (f["status"] != "open", -f["score"], -f["impact"]))
     return open_first
@@ -829,6 +832,11 @@ def weekly_due(cfg=None, now=None):
     return not (last and last["sk"][:10] == now.strftime("%Y-%m-%d"))
 
 
+def _shopify_ok():
+    from . import shopify
+    return shopify.configured()
+
+
 def overview():
     cfg = config.get("visibility")
     run = latest_run()
@@ -844,6 +852,7 @@ def overview():
         "latest": {k: v for k, v in (done or {}).items() if k not in ("pk", "queue")} or None,
         "history": list(reversed(history)),
         "keys": {e: bool(keys.get(e)) for e in ENGINES},
+        "shopify": _shopify_ok(),
         "spendUsd": round(spend(), 2), "audit": latest_audit(),
         "thisWeek": {"questions": len(questions_for_run(cfg)), "engines": available_engines(cfg),
                      "skipped": [] if week_number() % 2 == 0 else list(cfg.get("everyOtherWeek") or [])},

@@ -160,6 +160,16 @@ VISIBILITY = {
         # Cities that get their own fixes; others are grouped by state.
         "focusCities": ["Kochi", "Chennai", "Bengaluru"],
         "about": "Women's ethnic wear boutique in Kochi, known for readymade and StretchFit blouses. Ships across India and abroad.",
+        # Facts every drafted page, listing or reply may use. Nothing outside these is stated as fact.
+        "phone": "+91 88486 53302",
+        "whatsapp": "+91 88916 97205",
+        "facts": ("Readymade and StretchFit saree blouses, plus sarees, kurtis and co-ords.\n"
+                  "Dispatched within 24 hours. Delivery in 2-4 days to Kerala, Tamil Nadu and Karnataka. Ships across India and abroad.\n"
+                  "Size exchange within 72 hours of delivery. Damaged or wrong items: refund, replacement or store credit "
+                  "(share photos and unboxing video within 72 hours).\n"
+                  "Not sure of size? Message your bra size on WhatsApp and the team suggests the right size. Video call available to see products live.\n"
+                  "Store timings: 9:30 AM - 7:30 PM, Monday to Saturday.\n"
+                  "No stitching or custom tailoring service."),
     },
     "competitors": [],
     "engines": {"claude": True, "openai": True, "gemini": True},

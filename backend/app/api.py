@@ -5,7 +5,7 @@ import os
 import re
 import traceback
 
-from . import auth, captions, config, db, gbp, meta, roster, secretstore, social, visibility, wati, youtube
+from . import auth, captions, config, db, drafts, gbp, meta, roster, secretstore, social, visibility, wati, youtube
 from .http import ApiError
 from .util import HttpError, body_of, iso, monday_of, new_id, now_ist, parse_iso, response, today_ist
 
@@ -924,12 +924,38 @@ def vis_audit(ev, **_):
 
 @route("GET", "/api/visibility/fixes")
 def vis_fixes(ev, **_):
-    return {"fixes": visibility.build_fixes()}
+    from . import shopify
+    return {"fixes": visibility.build_fixes(), "shopify": shopify.configured()}
 
 
 @route("PUT", "/api/visibility/fixes/{fid}")
 def vis_fix(ev, fid, **_):
     return visibility.set_fix(fid, body_of(ev).get("status"))
+
+
+@route("GET", "/api/visibility/drafts/{fid}")
+def vis_draft_get(ev, fid, **_):
+    return {"draft": drafts.get_draft(fid)}
+
+
+@route("POST", "/api/visibility/drafts/{fid}")
+def vis_draft_make(ev, fid, **_):
+    return {"draft": drafts.draft(fid, more=bool(body_of(ev).get("more")))}
+
+
+@route("PUT", "/api/visibility/drafts/{fid}")
+def vis_draft_edit(ev, fid, **_):
+    return {"draft": drafts.update(fid, body_of(ev))}
+
+
+@route("POST", "/api/visibility/drafts/{fid}/apply")
+def vis_draft_apply(ev, fid, **_):
+    return {"draft": drafts.apply(fid)}
+
+
+@route("POST", "/api/visibility/drafts/{fid}/undo")
+def vis_draft_undo(ev, fid, **_):
+    return {"draft": drafts.undo(fid)}
 
 
 @route("POST", "/api/visibility/suggest-questions")

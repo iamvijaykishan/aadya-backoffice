@@ -176,3 +176,86 @@ class VisibilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DraftTests(unittest.TestCase):
+    def setUp(self):
+        from app import drafts
+        self.drafts = drafts
+        self.db = FakeDB()
+        for mod in (visibility, drafts):
+            p = mock.patch.object(mod, "db", self.db)
+            p.start()
+            self.addCleanup(p.stop)
+        self.cfg = cfg()
+        p = mock.patch.object(drafts.config, "get", return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(visibility.config, "get", return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fixes(self, fx):
+        return mock.patch.object(visibility, "build_fixes", return_value=fx)
+
+    def test_content_page_draft_apply_and_undo(self):
+        fx = [{"id": "content-readymade-blouses-tamil-nadu", "type": "content", "title": "Not named", "product": "Readymade blouses",
+               "place": "Tamil Nadu", "cities": ["Madurai"], "langs": ["English", "Tamil"], "questions": ["q"]}]
+        ai = {"title": "Readymade Blouses with Delivery to Tamil Nadu", "meta": "m", "html": "<h2>Hi</h2>"}
+        with self.fixes(fx), mock.patch.object(self.drafts, "_ai", return_value=ai) as m:
+            d = self.drafts.draft(fx[0]["id"])
+        self.assertIn("Tamil", m.call_args[0][0])  # local-language section asked for
+        self.assertEqual(d["kind"], "page")
+        self.assertEqual(d["handle"], "readymade-blouses-with-delivery-to-tamil-nadu")
+        with mock.patch.object(self.drafts.shopify, "create_page", return_value={"id": "gid://shopify/Page/1", "handle": "h"}) as cp:
+            d = self.drafts.apply(fx[0]["id"])
+        cp.assert_called_once()
+        self.assertEqual(d["status"], "applied")
+        with self.assertRaises(visibility.ApiError):
+            self.drafts.apply(fx[0]["id"])  # no duplicate page
+        with mock.patch.object(self.drafts.shopify, "delete_page") as dp:
+            d = self.drafts.undo(fx[0]["id"])
+        dp.assert_called_once_with("gid://shopify/Page/1")
+        self.assertEqual(d["status"], "undone")
+
+    def test_descriptions_keep_previous_text_for_undo(self):
+        fx = [{"id": "audit-thin", "type": "store", "title": "t", "check": "thin"}]
+        prods = [{"id": 11, "title": "Silk blouse", "body_html": "Nice", "options": [], "variants": [{"price": "999"}]},
+                 {"id": 12, "title": "Long", "body_html": "word " * 60}]
+        with self.fixes(fx), mock.patch.object(self.drafts, "_public_products", return_value=prods), \
+                mock.patch.object(self.drafts, "_ai", return_value=[{"id": "11", "html": "<p>New</p>"}]):
+            d = self.drafts.draft("audit-thin")
+        self.assertEqual([i["id"] for i in d["items"]], ["11"])
+        with mock.patch.object(self.drafts.shopify, "product_description", return_value="Nice"), \
+                mock.patch.object(self.drafts.shopify, "set_product_description") as sp:
+            d = self.drafts.apply("audit-thin")
+        sp.assert_called_once_with("gid://shopify/Product/11", "<p>New</p>")
+        self.assertEqual(d["applied"]["products"]["11"]["before"], "Nice")
+        with mock.patch.object(self.drafts.shopify, "set_product_description") as sp:
+            self.drafts.undo("audit-thin")
+        sp.assert_called_once_with("gid://shopify/Product/11", "Nice")
+
+    def test_alts_only_fill_missing(self):
+        fx = [{"id": "audit-alt", "type": "store", "title": "t", "check": "alt"}]
+        prods = [{"id": 5, "title": "Samudri | Navy Ajrakh Blouse", "images": [{"alt": ""}, {"alt": "kept"}, {"alt": None}]}]
+        with self.fixes(fx), mock.patch.object(self.drafts, "_public_products", return_value=prods):
+            d = self.drafts.draft("audit-alt")
+        self.assertEqual(d["items"][0]["missing"], 2)
+        media = [{"id": "m1", "alt": ""}, {"id": "m2", "alt": "kept"}, {"id": "m3", "alt": ""}]
+        with mock.patch.object(self.drafts.shopify, "product_images", return_value=media), \
+                mock.patch.object(self.drafts.shopify, "set_alts") as sa:
+            d = self.drafts.apply("audit-alt")
+        sa.assert_called_once_with([{"id": "m1", "alt": "Samudri, Navy Ajrakh Blouse"},
+                                    {"id": "m3", "alt": "Samudri, Navy Ajrakh Blouse, view 3"}])
+        self.assertEqual(d["status"], "applied")
+
+    def test_store_markup_uses_profile_facts(self):
+        fx = [{"id": "audit-orgschema", "type": "store", "title": "t", "check": "orgschema"}]
+        with self.fixes(fx):
+            d = self.drafts.draft("audit-orgschema")
+        self.assertEqual(d["kind"], "snippet")
+        self.assertIn("ClothingStore", d["code"])
+        self.assertIn("Tripunithura", d["code"])
+        self.assertIn("+918848653302", d["code"])
+        with self.assertRaises(visibility.ApiError):
+            self.drafts.apply("audit-orgschema")  # snippets are pasted by hand
