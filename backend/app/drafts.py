@@ -151,12 +151,15 @@ def draft_content_page(f, cfg):
         "The page must say clearly what the shop sells, that it delivers to these places (and how long it takes), how "
         "to choose a size, how to order (website, WhatsApp, or visit the stores), and end with 4-6 short FAQ "
         "questions and answers written the way shoppers ask them. "
-        + (f"After the English part, add the same page content in {local}, written naturally (not a word-for-word translation). " if local else "")
         + RULES +
         "\nReturn JSON only: {\"title\":\"page title under 60 characters\",\"meta\":\"meta description under 155 characters\","
-        "\"html\":\"page body as simple HTML using h2, p, ul, li only\"}\n\nFACTS:\n" + _facts(cfg)
+        "\"html\":\"page body in English as simple HTML using h2, p, ul, li only\""
+        + (f",\"html_local\":\"the same page written naturally in {local} script (not word-for-word), same HTML tags\"" if local else "")
+        + "}\n\nFACTS:\n" + _facts(cfg)
     )
-    out = _ai(prompt, 3500)
+    out = _ai(prompt, 7000)
+    if local and out.get("html_local"):
+        out["html"] = (out.get("html") or "") + f'\n<hr>\n<div lang="{ {"Malayalam": "ml", "Tamil": "ta", "Hindi": "hi", "Kannada": "kn"}.get(local, "") }">\n' + out["html_local"] + "\n</div>"
     title = (out.get("title") or f"{f.get('product')} with delivery to {f['place']}")[:70]
     return {"kind": "page", "title": title, "handle": slug(title), "meta": out.get("meta", "")[:160],
             "html": out.get("html") or "", "note": "Created as a hidden page. Check it in Shopify, add a few product links or photos, then publish and link it from the menu or the collection."}
