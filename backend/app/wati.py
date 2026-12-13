@@ -26,6 +26,8 @@ def send_template(number, template, params, broadcast="aadya-backoffice"):
     num = "".join(ch for ch in number if ch.isdigit())
     if len(num) == 10:
         num = "91" + num
+    if tok[7:].strip().startswith("wati_"):
+        return _send_v3(endpoint, tok, num, template, params, broadcast)
     try:
         r = request("POST", f"{endpoint}/api/v1/sendTemplateMessage", params={"whatsappNumber": num},
                     json_body={"template_name": template, "broadcast_name": broadcast,
@@ -34,3 +36,20 @@ def send_template(number, template, params, broadcast="aadya-backoffice"):
         return {"sent": bool(r.get("result", True)), "response": r.get("info") or ""}
     except ApiError as e:
         return {"sent": False, "reason": e.message}
+
+
+def _send_v3(endpoint, tok, num, template, params, broadcast):
+    """New-style Wati keys (wati_...) use the v3 API, which has no account number in the path."""
+    base = "/".join(endpoint.split("/")[:3])
+    try:
+        r = request("POST", f"{base}/api/ext/v3/messageTemplates/send",
+                    json_body={"template_name": template, "broadcast_name": broadcast,
+                               "recipients": [{"phone_number": num,
+                                               "custom_params": [{"name": str(k), "value": clean(v)}
+                                                                 for k, v in params.items()]}]},
+                    headers={"Authorization": tok})
+    except ApiError as e:
+        return {"sent": False, "reason": e.message, "detail": str(getattr(e, "payload", ""))[:300]}
+    errs = [e for rec in (r.get("recipients") or []) for e in (rec.get("errors") or [])]
+    ok = bool(r.get("success", True)) and not errs
+    return {"sent": ok, "response": "" if ok else str(errs or r)[:300]}

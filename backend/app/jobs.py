@@ -33,6 +33,9 @@ def check_inbox(app, s, notify_owner=False):
 
 
 def tick(event=None, context=None):
+    if isinstance(event, dict) and event.get("testAlert"):
+        # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
+        return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
     if not db.acquire_lock("tick", 590):
         return {"skipped": "another run is in progress"}
     try:

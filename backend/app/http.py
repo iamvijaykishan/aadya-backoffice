@@ -18,6 +18,7 @@ def request(method, url, params=None, data=None, json_body=None, headers=None, t
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     body = None
     h = dict(headers or {})
+    h.setdefault("User-Agent", "aadya-backoffice/1.0")
     if json_body is not None:
         body = json.dumps(json_body).encode()
         h.setdefault("Content-Type", "application/json")
