@@ -415,7 +415,8 @@ def score(items, cfg):
         for c in a.get("competitors") or []:
             counts[c] = counts.get(c, 0) + 1
     brand = out["overall"]["named"]
-    total = brand + sum(counts.values())
+    # Share of all shop mentions: AADYA against every other shop the answers name.
+    total = brand + sum(len(a.get("stores") or []) for a in ok)
     out["share"] = round(brand / total, 3) if total else 0
     out["competitors"] = [{"name": n, "named": c, "rate": round(c / len(ok), 3) if ok else 0}
                           for n, c in sorted(counts.items(), key=lambda x: -x[1])]
@@ -706,14 +707,15 @@ def build_fixes(run=None, audit=None, cfg=None):
         # 2. Listing and review sites the engines trust for competitors but never for AADYA.
         own = tuple(cfg["profile"].get("domains") or ["-"])
         for s in source_map(items, cfg):
-            if s["own"] or s["withBrand"] or not s["withCompetitors"] or s["answers"] < 2:
+            if s["own"] or s["withBrand"] or s["answers"] < 2:
                 continue
             site = s["site"] or s["domain"]
             listing = bool(s["site"])
             fixes.append({
                 "id": f"source-{s['domain']}", "type": "listing" if listing else "outreach",
                 "title": f"Get AADYA on {site}",
-                "reason": f"Cited in {s['answers']} answers for {', '.join(s['withCompetitors'][:3])}, never for AADYA.",
+                "reason": (f"Cited in {s['answers']} answers for {', '.join(s['withCompetitors'][:3])}, never for AADYA."
+                           if s["withCompetitors"] else f"Cited in {s['answers']} answers that didn't name AADYA."),
                 "action": (f"Create or claim AADYA's {site} listing with the same name, address, phone and timings as Google."
                            if listing else f"Ask {s['domain']} to include AADYA (send product photos, store details)."),
                 "evidence": [s["domain"]], "impact": min(10, 2 + s["answers"]), "effort": 1 if listing else 3,

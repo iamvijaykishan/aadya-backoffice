@@ -36,6 +36,12 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("visRescore"):
+        # Recalculate a finished check's scores after a scoring change (no new AI calls).
+        run = db.get("VISRUN", event["visRescore"])
+        run["summary"] = visibility.score(visibility.answers(run["sk"]), config.get("visibility"))
+        db.put("VISRUN", run["sk"], {k: v for k, v in run.items() if k not in ("pk", "sk")})
+        return {"rescored": run["sk"], "share": run["summary"]["share"]}
     if isinstance(event, dict) and event.get("visibilityWork"):
         return vis_work(300)
     if not db.acquire_lock("tick", 590):

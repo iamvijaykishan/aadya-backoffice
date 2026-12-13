@@ -162,7 +162,7 @@ export default function Visibility() {
           <div className="grid g4">
             <Stat label="Named in AI answers" value={pct(s.overall.rate)} sub={`${s.overall.named} of ${s.overall.answers} answers`} delta={delta(s.overall.rate, prev?.rate)} />
             <Stat label="Average position when named" value={s.overall.avgPosition ?? '–'} sub="1 means named first" />
-            <Stat label="Share vs competitors" value={pct(s.share)} sub="AADYA's share of mentions" delta={delta(s.share, prev?.share)} />
+            <Stat label="Share of shop mentions" value={pct(s.share)} sub="AADYA vs every shop named" delta={delta(s.share, prev?.share)} />
             <Stat label="AI spend this month" value={'$' + d.spendUsd.toFixed(2)} sub={`Cap $${d.config.monthlyCapUsd}`} />
           </div>
           {L.alerts?.length > 0 && (
@@ -201,7 +201,7 @@ export default function Visibility() {
             <section className="card">
               <h2>Past checks</h2>
               <table className="t">
-                <thead><tr><th>Check</th><th>Named</th><th>Share vs competitors</th><th>Cost</th></tr></thead>
+                <thead><tr><th>Check</th><th>Named</th><th>Share of mentions</th><th>Cost</th></tr></thead>
                 <tbody>{[...hist].reverse().map((h) => <tr key={h.id}><td>{runLabel(h.id)}</td><td className="num">{pct(h.rate)} ({h.named} of {h.answers})</td><td className="num">{pct(h.share)}</td><td className="num">${(h.costUsd || 0).toFixed(2)}</td></tr>)}</tbody>
               </table>
             </section>
@@ -318,7 +318,7 @@ export function VisFixes() {
           {outreach.length > 0 && (
             <section className="card">
               <h2>Outreach list</h2>
-              <span className="small muted" style={{ marginTop: -6 }}>Sites the AI cites for competitors but never for AADYA.</span>
+              <span className="small muted" style={{ marginTop: -6 }}>Sites the AI cites in answers that never name AADYA.</span>
               <table className="t"><thead><tr><th>Site</th><th>Why</th><th>Status</th></tr></thead>
                 <tbody>{outreach.map((f) => <tr key={f.id}><td>{f.domain}</td><td className="small">{f.reason}</td><td>{f.status}</td></tr>)}</tbody></table>
             </section>
