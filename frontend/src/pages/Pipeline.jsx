@@ -120,6 +120,13 @@ export function UploadModal({ onClose, onDone, endpoint = '/reels/upload-url', c
 }
 
 
+// a file name such as '2026 11 21 reel 01' or 'IMG_4432' must never be posted as the product name
+export const isFileTitle = (t) => {
+  t = (t || '').trim()
+  if (t.replace(/[^A-Za-z]/g, '').length < 3) return true
+  return [/\breel\s*\d+\b/i, /^\d{4}[\s_.-]\d{1,2}[\s_.-]\d{1,2}\b/, /\bv\d+\s*$/i, /^(img|vid|mov|dsc|pxl|video|clip|final|export|untitled|copy|whatsapp)(?=[\s_\-\d]|$)/i].some((re) => re.test(t))
+}
+
 const CAP_FIELDS = ['title', 'price', 'link', 'code', 'hashtagGroup', 'notes', 'sizes', 'shades', 'storeOnly']
 
 export function ReviewMode({ reels, startId, onClose, onChanged }) {
@@ -179,7 +186,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
   }
   useEffect(() => {
     loadUrl(id); loadUrl(ids[idx + 1])
-    const f0 = { title: r.title || '', code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '',
+    const f0 = { title: isFileTitle(r.title) ? '' : (r.title || ''), code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '',
       notes: r.notes || '', sizes: r.sizes || '', shades: r.shades || '', storeOnly: !!r.storeOnly }
     setCapInfo(null)
     setForm(f0)
@@ -195,12 +202,13 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
     setIdx(n)
   }
   const saveDetails = async () => {
-    const changed = Object.keys(form).filter((k) => String(form[k] || '') !== String(r[k] || ''))
+    const changed = Object.keys(form).filter((k) => String(form[k] || '') !== String(r[k] || '') && !(k === 'title' && !String(form.title || '').trim()))
     if (changed.length) await api(`/reels/${id}`, { method: 'PATCH', body: Object.fromEntries(changed.map((k) => [k, form[k]])) })
   }
   const act = async (kind) => {
     if (busy || done[id]) return
     if (kind === 'reject' && !reasons.length && !note.trim()) { setMsg('Pick a reason or write a note for the editor'); return }
+    if (kind === 'approve' && isFileTitle(form.title)) { setMsg('Type the product name first (e.g. Banarasi Silk Stripe Blouse). The file name is never posted.'); return }
     setBusy(true); setMsg('')
     try {
       await saveDetails()
@@ -242,10 +250,12 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
           <PhonePreview src={urls[id]} caption={form.caption} vidRef={vid} autoPlay />
         </div>
         <div className="rm-side">
-          <div className="row between"><h2 style={{ margin: 0, fontSize: 18 }}>{r.title}</h2><span className="badge">v{r.version || 1}</span></div>
+          <div className="row between"><h2 style={{ margin: 0, fontSize: 18 }}>{isFileTitle(form.title) ? 'Needs a product name' : form.title}</h2><span className="badge">v{r.version || 1}</span></div>
           {done[id] && <span className={'badge ' + (done[id] === 'approve' ? 'teal' : 'warn')}>{done[id] === 'approve' ? 'Approved' : done[id] === 'posted' ? 'Filed as already posted' : 'Sent to editor'}</span>}
           {r.tooBig && <span className="badge danger">Over 300 MB: Instagram will refuse it</span>}
-          {f('title', 'Product name', 'Kaajal Ajrak StretchFit blouse')}
+          {f('title', 'Product name (needed to approve)', 'Kaajal Ajrak StretchFit blouse')}
+          {isFileTitle(r.title) && <span className="small muted" style={{ marginTop: -8 }}>File: {r.title}</span>}
+          {form.title && isFileTitle(form.title) && <span className="small" style={{ color: 'var(--danger)', marginTop: -8 }}>That looks like a file name. Use the product's name.</span>}
           <label className="check"><input type="checkbox" checked={!!form.storeOnly} onChange={(e) => setForm({ ...form, storeOnly: e.target.checked, link: e.target.checked ? '' : form.link })} />Store only (not on the website)</label>
           {!form.storeOnly && <label className="field">Website link (optional, fills the details)<span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
             <input value={form.link || ''} placeholder="https://goaadya.com/products/…" onChange={(e) => setForm({ ...form, link: e.target.value })} onBlur={fetchProduct} />

@@ -331,7 +331,8 @@ def advance(r, app_cfg, social):
             else:
                 try:
                     size = head(key)["ContentLength"]
-                    title = r.get("ytTitle") or (r.get("title") or "AADYA") + " #Shorts"
+                    from . import captions
+                    title = captions.youtube_title(r)
                     steps["yt"]["videoId"] = youtube.upload(client_id, s3(), BUCKET, key, size, title,
                                                             caption_text(r), social.get("youtubePrivacy", "public"))
                     steps["yt"]["state"] = "done"

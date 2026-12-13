@@ -474,7 +474,7 @@ def reel_product(ev, rid, **_):
     r["product"] = p
     r["link"] = p["url"]
     r["storeOnly"] = False
-    auto_title = re.search(r"reel\s*\d+$", r.get("title") or "", re.I) or not (r.get("title") or "").strip()
+    auto_title = captions.is_file_title(r.get("title"))
     for k in ("title", "price", "code", "sizes", "shades"):
         if p.get(k) and (not str(r.get(k) or "").strip() or (k == "title" and auto_title)):
             r[k] = p[k]
@@ -487,6 +487,8 @@ def reel_approve(ev, rid, **_):
     r = social.get_reel(rid)
     if r["status"] not in ("review", "rejected"):
         raise HttpError(400, "Only reels in review can be approved")
+    if captions.is_file_title(r.get("title")):
+        raise HttpError(400, f"Give this reel its product name before approving. \"{r.get('title') or 'Untitled'}\" is the file name and would show on YouTube.")
     if not (r.get("caption") or "").strip():
         r["caption"] = captions.template_caption(r, config.get("social"))
     social.move_to(r, "approved")

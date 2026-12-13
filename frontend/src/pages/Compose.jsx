@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { api, fmtTime } from '../api.js'
 import { useT } from '../i18n.jsx'
 import { Loading, useAction, useApi } from '../ui.jsx'
-import { PhonePreview, RejectModal, SocialHead, SocialTabs } from './Pipeline.jsx'
+import { isFileTitle, PhonePreview, RejectModal, SocialHead, SocialTabs } from './Pipeline.jsx'
 
 const STEP_LABEL = { ig: 'Instagram reel', story: 'Instagram story', fb: 'Facebook reel', yt: 'YouTube Shorts' }
 
@@ -76,7 +76,8 @@ export default function Compose() {
 
         <section className="card">
           <h2>Details from the team</h2>
-          <label className="field">Product name<input disabled={!editable} value={r.title || ''} onChange={(e) => set('title', e.target.value)} /></label>
+          <label className="field">Product name<input disabled={!editable} value={r.title || ''} placeholder="Kaajal Ajrak StretchFit blouse" onChange={(e) => set('title', e.target.value)} />
+            {isFileTitle(r.title) && <span className="small" style={{ color: 'var(--danger)' }}>This is still the file name. Type the product's name: it's needed to approve and is used for the YouTube title.</span>}</label>
           <label className="check"><input type="checkbox" disabled={!editable} checked={!!r.storeOnly} onChange={(e) => setR({ ...r, storeOnly: e.target.checked, link: e.target.checked ? '' : r.link })} />Store only (not on the website)</label>
           {!r.storeOnly && <label className="field">Website link (optional, fills the details)<span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
             <input disabled={!editable} value={r.link || ''} placeholder="https://goaadya.com/products/…" onChange={(e) => set('link', e.target.value)} />

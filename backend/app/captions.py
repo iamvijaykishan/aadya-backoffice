@@ -13,6 +13,41 @@ import urllib.parse as _up
 from . import util
 
 
+_FILE_TITLE = [
+    r"\breel\s*\d+\b", r"^\d{4}[\s_\-.]\d{1,2}[\s_\-.]\d{1,2}\b", r"\bv\d+\s*$",
+    r"^(img|vid|mov|dsc|pxl|video|clip|final|export|untitled|copy|whatsapp)(?=[\s_\-\d]|$)",
+]
+
+
+def is_file_title(t):
+    """True when a 'title' is really a file name ('2026 11 21 reel 01', 'IMG_4432', 'final v2'),
+    so it must never be posted as the product name."""
+    t = (t or "").strip()
+    if len(_re.sub(r"[^A-Za-z]", "", t)) < 3:
+        return True
+    return any(_re.search(p, t, _re.I) for p in _FILE_TITLE)
+
+
+def product_name(reel):
+    t = (reel.get("title") or "").strip()
+    return "" if is_file_title(t) else t
+
+
+def youtube_title(reel):
+    """Product name, else the caption's first real line (no emojis or hashtags), else 'AADYA'."""
+    if (reel.get("ytTitle") or "").strip():
+        return reel["ytTitle"].strip()[:100]
+    name = product_name(reel)
+    if not name:
+        for ln in (reel.get("caption") or "").split("\n"):
+            ln = _re.sub(r"#\S+", "", ln)
+            ln = _re.sub(r"[^\w\s₹%&,.'!?\-–]", "", ln).strip(" -–")
+            if len(ln) > 8:
+                name = ln
+                break
+    return ((name or "AADYA") + " #Shorts")[:100]
+
+
 def blocks(social):
     return social.get("captionBlocks") or {}
 
@@ -94,7 +129,7 @@ def template_caption(reel, social, on_date=None):
     """Builds the full AADYA caption. AI-written parts (hook, description, bullets) are used when present."""
     b = blocks(social)
     ai = reel.get("aiParts") or {}
-    name = (reel.get("title") or "").strip()
+    name = product_name(reel)
     parts = []
     hook = ai.get("hook") or (f"✨ {name} ✨" if name else "")
     if hook:
@@ -233,7 +268,9 @@ def ai_caption(reel, social, product=None, language="English"):
     if not key:
         raise ApiError(400, "Add an Anthropic API key in AWS Secrets Manager (aadya/anthropic) to use Write with AI")
     b = blocks(social)
-    facts = {k: reel.get(k) for k in ("title", "price", "sizes", "shades", "code") if reel.get(k)}
+    facts = {k: reel.get(k) for k in ("price", "sizes", "shades", "code") if reel.get(k)}
+    if product_name(reel):
+        facts["product name"] = product_name(reel)
     if reel.get("notes"):
         facts["about"] = reel["notes"]
     if product and product.get("description"):
@@ -278,7 +315,9 @@ def ai_parts(reel, social, product=None, language="English"):
     if not key:
         raise ApiError(400, "Add an Anthropic API key in AWS Secrets Manager (aadya/anthropic) to use Write with AI")
     never = ", ".join(social.get("captionNever", []))
-    facts = {k: reel.get(k) for k in ("title", "price", "sizes", "shades", "notes") if reel.get(k)}
+    facts = {k: reel.get(k) for k in ("price", "sizes", "shades", "notes") if reel.get(k)}
+    if product_name(reel):
+        facts["title"] = product_name(reel)
     if product:
         facts["website description"] = product.get("description", "")[:600]
         facts["type"] = product.get("type", "")

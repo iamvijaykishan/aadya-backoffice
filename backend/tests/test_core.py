@@ -391,3 +391,14 @@ class CaptionTests(unittest.TestCase):
                 self.assertEqual(captions.ai_key(), "sk-ant-1")
         with mock.patch.object(captions.secretstore, "get", return_value={"api_key": ""}):
             self.assertFalse(captions.ai_available())
+
+    def test_file_titles_never_posted(self):
+        from app import captions
+        for t in ("2026 11 21 reel 01", "reel 3", "IMG_4432", "VID-20261121", "final v2", "x", "", "2026-11-28 01"):
+            self.assertTrue(captions.is_file_title(t), t)
+        for t in ("Banarasi Silk Stripe Blouse", "Kaajal Ajrak StretchFit blouse", "Multicolour readymade blouse"):
+            self.assertFalse(captions.is_file_title(t), t)
+        c = captions.template_caption({"title": "2026 11 21 reel 01", "sizes": "32–38"}, self.social(), on_date="2026-12-20")
+        self.assertNotIn("reel 01", c)
+        self.assertEqual(captions.youtube_title({"title": "2026 11 21 reel 01", "caption": "✨ Look fabulous instantly ✨\nmore"}), "Look fabulous instantly #Shorts")
+        self.assertEqual(captions.youtube_title({"title": "Banarasi blouse"}), "Banarasi blouse #Shorts")
