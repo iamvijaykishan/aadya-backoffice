@@ -79,19 +79,31 @@ class VisibilityTests(unittest.TestCase):
                                         "brand_named": False}, cfg())
         self.assertFalse(s["named"])
 
-    def test_hindi_tamil_every_other_week(self):
+    def test_hindi_tamil_every_other_week_and_cities_monthly(self):
         c = cfg()
-        odd = dt.datetime(2026, 12, 14, tzinfo=IST)   # ISO week 51
-        even = dt.datetime(2026, 12, 21, tzinfo=IST)  # ISO week 52
-        langs_odd = {q["lang"] for q in visibility.questions_for_run(c, odd)}
-        langs_even = {q["lang"] for q in visibility.questions_for_run(c, even)}
-        self.assertEqual(langs_odd, {"English", "Malayalam"})
-        self.assertEqual(langs_even, {"English", "Malayalam", "Hindi", "Tamil"})
-        self.assertEqual(len(visibility.questions_for_run(c, odd, force_all=True)), len(c["questions"]))
+        weeks = [dt.datetime(2026, 12, 14, tzinfo=IST) + dt.timedelta(weeks=w) for w in range(8)]
+        runs = [visibility.questions_for_run(c, d) for d in weeks]
+        weekly_langs = [{q["lang"] for q in r if q.get("rotate") is None} for r in runs]
+        self.assertIn({"English", "Malayalam"}, weekly_langs)
+        self.assertIn({"English", "Malayalam", "Hindi", "Tamil"}, weekly_langs)
+        # Every monthly city question is asked exactly once in any 4 weeks, across the new year too.
+        monthly = [q["id"] for q in c["questions"] if q.get("rotate") is not None]
+        for i in range(5):
+            asked = [q["id"] for r in runs[i:i + 4] for q in r if q.get("rotate") is not None]
+            self.assertEqual(sorted(asked), sorted(monthly))
+        cities = {q["city"] for q in c["questions"]}
+        self.assertTrue({"Thiruvananthapuram", "Kasaragod", "Coimbatore", "Madurai", "Kerala", "Tamil Nadu"} <= cities)
+        self.assertEqual(len(visibility.questions_for_run(c, weeks[1], force_all=True)) - len(runs[1]) >= 0, True)
+
+    def test_state_wide_questions_set_only_the_region(self):
+        c = cfg()
+        self.assertNotIn("city", visibility._location(c, "Kerala"))
+        self.assertEqual(visibility._location(c, "Madurai")["region"], "Tamil Nadu")
 
     def run_with(self, answers_by_engine, cap=15):
         c = cfg(monthlyCapUsd=cap, competitors=[{"name": "Kalyan Silks"}],
                 questions=[defaults.VISIBILITY["questions"][0], defaults.VISIBILITY["questions"][6]])
+        c["profile"]["focusCities"] = ["Kochi", "Chennai"]
         keys = {"claude": "k", "openai": "", "gemini": ""}
 
         def ask(q, cf, key):

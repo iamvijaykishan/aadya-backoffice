@@ -170,6 +170,7 @@ export default function Visibility() {
           )}
           <div className="grid g2">
             <Breakdown title="By engine" rows={s.engine} labels={ENGINES} />
+            <Breakdown title="By state" rows={s.state} />
             <Breakdown title="By city" rows={s.city} />
             <Breakdown title="By language" rows={s.lang} />
             <Breakdown title="By product" rows={s.product} />
@@ -409,6 +410,7 @@ export function VisSetup() {
   const [c, setC] = useState(null)
   const [run, busy] = useAction()
   const [sLang, setSLang] = useState('English')
+  const [qf, setQf] = useState('')
   useEffect(() => { if (ov.data) setC(ov.data.config) }, [ov.data])
   if (!c) return <><Head /><VisTabs /><Loading error={ov.error} /></>
   const p = c.profile
@@ -477,24 +479,34 @@ export function VisSetup() {
       </div>
       <section className="card">
         <div className="row between">
-          <h2>Shopper questions ({c.questions.filter((q) => q.on !== false).length} on)</h2>
+          <h2>Shopper questions ({c.questions.filter((q) => q.on !== false).length} on · {c.questions.filter((q) => q.on !== false && (q.rotate === undefined || q.rotate === null || q.rotate === '')).length} weekly)</h2>
           <div className="row">
+            <select aria-label="Show questions for" value={qf} onChange={(e) => setQf(e.target.value)}>
+              <option value="">All places</option><option value="@weekly">Weekly questions</option><option value="@monthly">Monthly city questions</option>
+              {(p.cities || []).map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
             <select aria-label="Language for suggestions" value={sLang} onChange={(e) => setSLang(e.target.value)}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select>
             <button className="sm" disabled={busy} onClick={suggest}>Suggest 8 with AI</button>
             <button className="sm" onClick={() => addQ({ text: '', lang: 'English', city: p.cities[0] || '', product: p.products[0] || '', on: true })}>Add question</button>
           </div>
         </div>
-        <span className="small muted" style={{ marginTop: -6 }}>Write them the way shoppers type. Don't mention AADYA. Each question costs a few cents per engine per check.</span>
+        <span className="small muted" style={{ marginTop: -6 }}>Write them the way shoppers type. Don't mention AADYA. Each question costs about 2 cents per engine per check. "Monthly" questions run in one week of each 4, so every city is checked once a month.</span>
         <table className="t">
-          <thead><tr><th>On</th><th>Question</th><th>Language</th><th>City</th><th>Product</th><th></th></tr></thead>
+          <thead><tr><th>On</th><th>Question</th><th>Language</th><th>City</th><th>Product</th><th>Checked</th><th></th></tr></thead>
           <tbody>
-            {c.questions.map((q, i) => (
+            {c.questions.map((q, i) => [q, i]).filter(([q]) => {
+              const monthly = !(q.rotate === undefined || q.rotate === null || q.rotate === '')
+              return !qf || (qf === '@weekly' ? !monthly : qf === '@monthly' ? monthly : q.city === qf)
+            }).map(([q, i]) => (
               <tr key={q.id}>
                 <td><input type="checkbox" aria-label="Question on" checked={q.on !== false} onChange={(e) => setQ(i, 'on', e.target.checked)} /></td>
                 <td style={{ minWidth: 280 }}><input aria-label="Question" style={{ width: '100%' }} value={q.text} onChange={(e) => setQ(i, 'text', e.target.value)} /></td>
                 <td><select aria-label="Language" value={q.lang} onChange={(e) => setQ(i, 'lang', e.target.value)}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select></td>
                 <td><select aria-label="City" value={q.city} onChange={(e) => setQ(i, 'city', e.target.value)}>{[...new Set([...(p.cities || []), q.city])].filter(Boolean).map((x) => <option key={x}>{x}</option>)}</select></td>
                 <td><select aria-label="Product" value={q.product} onChange={(e) => setQ(i, 'product', e.target.value)}>{[...new Set([...(p.products || []), q.product])].filter(Boolean).map((x) => <option key={x}>{x}</option>)}</select></td>
+                <td><select aria-label="How often" value={q.rotate ?? ''} onChange={(e) => setQ(i, 'rotate', e.target.value === '' ? null : Number(e.target.value))}>
+                  <option value="">Weekly</option>{[0, 1, 2, 3].map((w) => <option key={w} value={w}>Monthly (group {w + 1})</option>)}
+                </select></td>
                 <td><button className="sm" onClick={() => setC({ ...c, questions: c.questions.filter((_, j) => j !== i) })}>Remove</button></td>
               </tr>
             ))}

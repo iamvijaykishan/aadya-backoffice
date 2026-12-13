@@ -36,6 +36,21 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("visMerge"):
+        # Add new default questions and cities to saved settings, keeping the owner's own edits.
+        from . import defaults
+        saved = db.get("CONFIG", "visibility") or {}
+        saved.pop("pk", None)
+        saved.pop("sk", None)
+        have = {q["id"] for q in saved.get("questions") or []}
+        saved["questions"] = (saved.get("questions") or []) + [q for q in defaults.VISIBILITY["questions"] if q["id"] not in have]
+        prof = saved.setdefault("profile", {})
+        prof["cities"] = list(dict.fromkeys((prof.get("cities") or []) + defaults.VISIBILITY["profile"]["cities"]))
+        prof.setdefault("focusCities", defaults.VISIBILITY["profile"]["focusCities"])
+        saved["cityRegions"] = {**defaults.VISIBILITY["cityRegions"], **(saved.get("cityRegions") or {})}
+        saved["competitors"] = [c for c in saved.get("competitors") or [] if (c.get("name") or "").strip()]
+        db.put("CONFIG", "visibility", saved)
+        return {"questions": len(saved["questions"]), "cities": len(prof["cities"]), "competitors": len(saved["competitors"])}
     if isinstance(event, dict) and event.get("visTest"):
         # Ask one engine one question to check its key works. Nothing is saved except the spend.
         cfg = config.get("visibility")

@@ -94,9 +94,16 @@ def domain_of(url):
     return host[4:] if host.startswith("www.") else host
 
 
+def region_of(cfg, city):
+    return (cfg.get("cityRegions") or {}).get(city or "", "")
+
+
 def _location(cfg, city):
-    return {"city": city or "Kochi", "region": (cfg.get("cityRegions") or {}).get(city or "", "Kerala"),
-            "country": "IN", "timezone": "Asia/Kolkata"}
+    region = region_of(cfg, city) or "Kerala"
+    loc = {"region": region, "country": "IN", "timezone": "Asia/Kolkata"}
+    if city and city != region:  # state-wide questions set only the state
+        loc["city"] = city
+    return loc
 
 
 def ask_claude(q, cfg, key):
@@ -132,8 +139,8 @@ def ask_openai(q, cfg, key):
     r = request("POST", "https://api.openai.com/v1/responses",
                 json_body={"model": model, "input": q["text"],
                            "tools": [{"type": "web_search",
-                                      "user_location": {"type": "approximate", "country": "IN",
-                                                        "city": loc["city"], "region": loc["region"]}}]},
+                                      "user_location": {"type": "approximate", "country": "IN", "region": loc["region"],
+                                                        **({"city": loc["city"]} if loc.get("city") else {})}}]},
                 headers={"Authorization": "Bearer " + key}, timeout=120)
     text, sources, searches = [], [], 0
     for item in r.get("output", []):
@@ -270,12 +277,27 @@ def summarise_answer(answer, sources, data, cfg):
 # ---------------- runs ----------------
 
 def week_number(d=None):
-    return (d or now_ist()).isocalendar()[1]
+    """Weeks counted from a fixed Monday, so rotations don't jump at the new year."""
+    d = (d or now_ist()).date() if hasattr(d or now_ist(), "date") else d
+    return (d - dt.date(2024, 1, 1)).days // 7
 
 
 def questions_for_run(cfg, d=None, force_all=False):
-    skip = set(cfg.get("everyOtherWeek") or []) if (week_number(d) % 2 and not force_all) else set()
-    return [q for q in cfg.get("questions") or [] if q.get("on", True) and q.get("text") and q.get("lang") not in skip]
+    """Weekly questions, plus this week's quarter of the monthly city questions.
+    Monthly questions ignore the every-other-week language rule so each city is checked once a month."""
+    wk = week_number(d)
+    skip = set(cfg.get("everyOtherWeek") or []) if (wk % 2 and not force_all) else set()
+    out = []
+    for q in cfg.get("questions") or []:
+        if not (q.get("on", True) and q.get("text")):
+            continue
+        rot = q.get("rotate")
+        if rot is not None and rot != "":
+            if int(rot) == wk % 4:
+                out.append(q)
+        elif q.get("lang") not in skip:
+            out.append(q)
+    return out
 
 
 def list_runs(limit=12):
@@ -356,7 +378,8 @@ def work(seconds=240, clock=None):
             run["failed"] += 1
             continue
         item = {"runId": run["id"], "qid": qid, "engine": eng, "question": q["text"], "lang": q.get("lang"),
-                "city": q.get("city"), "product": q.get("product"), "at": iso(now_ist())}
+                "city": q.get("city"), "state": region_of(cfg, q.get("city")) or "-", "product": q.get("product"),
+                "at": iso(now_ist())}
         cost = 0.0
         try:
             answer, sources, cost, model = ASK[eng](q, cfg, keys[eng])
@@ -406,7 +429,7 @@ def _rate(items):
 def score(items, cfg):
     ok = [a for a in items if not a.get("error")]
     out = {"overall": _rate(ok)}
-    for dim in ("engine", "city", "lang", "product"):
+    for dim in ("engine", "state", "city", "lang", "product"):
         groups = {}
         for a in ok:
             groups.setdefault(a.get(dim) or "-", []).append(a)
@@ -691,17 +714,22 @@ def build_fixes(run=None, audit=None, cfg=None):
         items = [a for a in answers(run["id"]) if not a.get("error")]
         # 1. Questions where no engine named AADYA, grouped by product and city.
         groups = {}
+        focus = set(cfg["profile"].get("focusCities") or [])
         for a in items:
-            groups.setdefault((a.get("product") or "", a.get("city") or ""), []).append(a)
+            city = a.get("city") or ""
+            place = city if city in focus else (region_of(cfg, city) or city)
+            groups.setdefault((a.get("product") or "", place), []).append(a)
         for (product, city), arr in groups.items():
             if any(a.get("named") for a in arr):
                 continue
             qs = sorted({a["question"] for a in arr})
             langs = sorted({a.get("lang") or "" for a in arr})
             rivals = sorted({c for a in arr for c in (a.get("competitors") or [])})
+            cities = sorted({a.get("city") for a in arr if a.get("city") and a.get("city") != city})
             fixes.append({
                 "id": f"content-{product}-{city}".lower().replace(" ", "-"), "type": "content",
-                "title": f"Not named for {product.lower() or 'these questions'} in {city}",
+                "title": f"Not named for {product.lower() or 'these questions'} in {city}"
+                         + (f" ({', '.join(cities[:4])}{'…' if len(cities) > 4 else ''})" if cities else ""),
                 "reason": f"No AI engine named AADYA in {len(arr)} answer(s): " + " | ".join(q[:70] for q in qs[:3]),
                 "action": f"Add or improve a {product or 'collection'} page that says AADYA delivers to {city}"
                           + (f", in {', '.join(langs)}" if langs else "") + ". Post about it on Instagram and the Business Profile.",

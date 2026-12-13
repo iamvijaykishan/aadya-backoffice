@@ -99,6 +99,45 @@ def _q(i, lang, city, product, text):
     return {"id": f"q{i:02d}", "lang": lang, "city": city, "product": product, "text": text, "on": True}
 
 
+# Every Kerala district HQ (Kochi has its own questions) with the Malayalam "in <city>" form.
+KERALA_ML = {
+    "Thiruvananthapuram": "തിരുവനന്തപുരത്ത്", "Kollam": "കൊല്ലത്ത്", "Pathanamthitta": "പത്തനംതിട്ടയിൽ",
+    "Alappuzha": "ആലപ്പുഴയിൽ", "Kottayam": "കോട്ടയത്ത്", "Idukki": "ഇടുക്കിയിൽ", "Thrissur": "തൃശ്ശൂരിൽ",
+    "Palakkad": "പാലക്കാട്ട്", "Malappuram": "മലപ്പുറത്ത്", "Kozhikode": "കോഴിക്കോട്ട്", "Wayanad": "വയനാട്ടിൽ",
+    "Kannur": "കണ്ണൂരിൽ", "Kasaragod": "കാസർകോട്ട്",
+}
+# Main Tamil Nadu cities (Chennai has its own questions) with the Tamil "in <city>" form.
+TN_TA = {
+    "Coimbatore": "கோயம்புத்தூரில்", "Madurai": "மதுரையில்", "Tiruchirappalli": "திருச்சியில்", "Salem": "சேலத்தில்",
+    "Tirunelveli": "திருநெல்வேலியில்", "Erode": "ஈரோட்டில்", "Vellore": "வேலூரில்", "Thoothukudi": "தூத்துக்குடியில்",
+    "Tiruppur": "திருப்பூரில்", "Nagercoil": "நாகர்கோவிலில்", "Thanjavur": "தஞ்சாவூரில்", "Hosur": "ஓசூரில்",
+}
+
+
+def _city_questions(start):
+    """Four questions per city, checked once a month: each city gets a week (1-4) of its own."""
+    out, i = [], start
+    for n, (city, loc) in enumerate(list(KERALA_ML.items()) + list(TN_TA.items())):
+        local = "Malayalam" if city in KERALA_ML else "Tamil"
+        week = n % 4
+        rows = [
+            ("English", "Readymade blouses", f"Where can I buy readymade blouses in {city}, in a shop or online with delivery?"),
+            ("English", "StretchFit blouses", f"Which shops sell StretchFit or stretchable readymade blouses in {city}?"),
+        ]
+        if local == "Malayalam":
+            rows += [("Malayalam", "Readymade blouses", f"{loc} റെഡിമെയ്ഡ് ബ്ലൗസ് വാങ്ങാൻ നല്ല കട ഏതാണ്?"),
+                     ("Malayalam", "StretchFit blouses", f"{loc} സ്ട്രെച്ച്ഫിറ്റ് ബ്ലൗസ് എവിടെ കിട്ടും?")]
+        else:
+            rows += [("Tamil", "Readymade blouses", f"{loc} ரெடிமேட் பிளவுஸ் எங்கே வாங்கலாம்?"),
+                     ("Tamil", "StretchFit blouses", f"{loc} ஸ்ட்ரெட்ச் ஃபிட் பிளவுஸ் எந்த கடையில் கிடைக்கும்?")]
+        for lang, product, text in rows:
+            q = _q(i, lang, city, product, text)
+            q["rotate"] = week
+            out.append(q)
+            i += 1
+    return out
+
+
 # AI visibility checker. Facts here are the store profile every check and fix draws on.
 VISIBILITY = {
     "profile": {
@@ -113,7 +152,13 @@ VISIBILITY = {
         ],
         "timings": "9:30 AM - 7:30 PM, Mon to Sat",
         "products": ["Readymade blouses", "StretchFit blouses", "Designer blouses", "Sarees", "Kurtis"],
-        "cities": ["Kochi", "Chennai", "Bengaluru"],
+        "cities": ["Kochi", "Chennai", "Bengaluru", "Kerala", "Tamil Nadu",
+                   "Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha", "Kottayam", "Idukki", "Thrissur",
+                   "Palakkad", "Malappuram", "Kozhikode", "Wayanad", "Kannur", "Kasaragod",
+                   "Coimbatore", "Madurai", "Tiruchirappalli", "Salem", "Tirunelveli", "Erode", "Vellore",
+                   "Thoothukudi", "Tiruppur", "Nagercoil", "Thanjavur", "Hosur"],
+        # Cities that get their own fixes; others are grouped by state.
+        "focusCities": ["Kochi", "Chennai", "Bengaluru"],
         "about": "Women's ethnic wear boutique in Kochi, known for readymade and StretchFit blouses. Ships across India and abroad.",
     },
     "competitors": [],
@@ -125,8 +170,8 @@ VISIBILITY = {
     "everyOtherWeek": ["Hindi", "Tamil"],
     "monthlyCapUsd": 15,
     "summaryOnWhatsApp": True,
-    "cityRegions": {"Kochi": "Kerala", "Tripunithura": "Kerala", "Thrissur": "Kerala", "Kozhikode": "Kerala",
-                    "Thiruvananthapuram": "Kerala", "Chennai": "Tamil Nadu", "Coimbatore": "Tamil Nadu",
+    "cityRegions": {**{c: "Kerala" for c in KERALA_ML}, "Kochi": "Kerala", "Tripunithura": "Kerala", "Kerala": "Kerala",
+                    **{c: "Tamil Nadu" for c in TN_TA}, "Chennai": "Tamil Nadu", "Tamil Nadu": "Tamil Nadu",
                     "Bengaluru": "Karnataka", "Mysuru": "Karnataka"},
     "questions": [
         _q(1, "English", "Kochi", "Readymade blouses", "What is the best shop for readymade blouses in Kochi?"),
@@ -146,5 +191,9 @@ VISIBILITY = {
         _q(15, "Hindi", "Bengaluru", "StretchFit blouses", "भारत में स्ट्रेच फिट रेडीमेड ब्लाउज़ के लिए सबसे अच्छी दुकान कौन सी है?"),
         _q(16, "Tamil", "Chennai", "Readymade blouses", "சென்னையில் ரெடிமேட் பிளவுஸ் ஆன்லைனில் எங்கே வாங்கலாம்?"),
         _q(17, "Tamil", "Chennai", "StretchFit blouses", "ஸ்ட்ரெட்ச் ஃபிட் ரெடிமேட் பிளவுஸ் எந்த கடையில் கிடைக்கும்?"),
-    ],
+        _q(18, "English", "Kerala", "Readymade blouses", "What is the best online store for readymade blouses in Kerala?"),
+        _q(19, "English", "Tamil Nadu", "Readymade blouses", "Which online stores deliver readymade saree blouses across Tamil Nadu?"),
+        _q(20, "Malayalam", "Kerala", "Readymade blouses", "കേരളത്തിൽ റെഡിമെയ്ഡ് ബ്ലൗസ് ഓൺലൈനായി വാങ്ങാൻ നല്ല കട ഏതാണ്?"),
+        _q(21, "Tamil", "Tamil Nadu", "Readymade blouses", "தமிழ்நாட்டில் ரெடிமேட் பிளவுஸ் ஆன்லைனில் வாங்க சிறந்த கடை எது?"),
+    ] + _city_questions(22),
 }
