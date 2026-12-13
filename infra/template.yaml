@@ -100,6 +100,11 @@ Resources:
             Prefix: 6-archive/
             Transitions:
               - { StorageClass: GLACIER_IR, TransitionInDays: 90 }
+          - Id: archive-old-google-clips
+            Status: Enabled
+            Prefix: 7-google/
+            Transitions:
+              - { StorageClass: GLACIER_IR, TransitionInDays: 90 }
       Tags:
         - { Key: app, Value: aadya-backoffice }
         - { Key: purpose, Value: edited reels from inbox to published }
@@ -166,6 +171,32 @@ Resources:
       SecretString: '{"api_key":""}'
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
+  MediaConvertRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: aadya-backoffice-mediaconvert
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: mediaconvert.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: reels-bucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${PipelineBucket.Arn}/*'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${PipelineBucket.Arn}/7-google/*'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt PipelineBucket.Arn
+      Tags: [{ Key: app, Value: aadya-backoffice }]
+
   AppRole:
     Type: AWS::IAM::Role
     Properties:
@@ -199,6 +230,13 @@ Resources:
               - Effect: Allow
                 Action: secretsmanager:PutSecretValue
                 Resource: !Ref GoogleSecret
+              - Effect: Allow
+                Action: [mediaconvert:CreateJob, mediaconvert:GetJob, mediaconvert:TagResource]
+                Resource: '*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt MediaConvertRole.Arn
+                Condition: { StringEquals: { 'iam:PassedToService': mediaconvert.amazonaws.com } }
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
   ApiFunction:
@@ -222,6 +260,7 @@ Resources:
           WATI_SECRET: !Ref WatiSecret
           AI_SECRET: !Ref AiSecret
           ORIGIN_SECRET: !Ref OriginSecret
+          MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
   ApiLogs:
@@ -273,6 +312,7 @@ Resources:
           WATI_SECRET: !Ref WatiSecret
           AI_SECRET: !Ref AiSecret
           ORIGIN_SECRET: !Ref OriginSecret
+          MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
   TickLogs:
@@ -302,6 +342,7 @@ Resources:
           WATI_SECRET: !Ref WatiSecret
           AI_SECRET: !Ref AiSecret
           ORIGIN_SECRET: !Ref OriginSecret
+          MC_ROLE: !GetAtt MediaConvertRole.Arn
       Tags: [{ Key: app, Value: aadya-backoffice }]
 
   NightlyLogs:

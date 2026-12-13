@@ -27,6 +27,15 @@ export default function SocialSettings() {
   }, 'Settings saved')
   const list = (v) => v.split(',').map((x) => x.trim()).filter(Boolean)
   const connectYt = () => run(async () => { const d = await api('/youtube/connect'); window.location.href = d.url })
+  const connectGbp = () => run(async () => { const d = await api('/gbp/connect'); window.location.href = d.url })
+  const g = social.google || { enabled: true, days: ['Mon', 'Wed', 'Fri'], hour: 11, locations: [] }
+  const setG = (ch) => setSocial({ ...social, google: { ...g, ...ch } })
+  const setLoc = (name, ch) => setG({ locations: g.locations.map((l) => (l.name === name ? { ...l, ...ch } : l)) })
+  const loadStores = () => run(async () => {
+    const found = await api('/gbp/locations')
+    const keep = Object.fromEntries((g.locations || []).map((l) => [l.name, l]))
+    setG({ locations: found.map((f) => ({ ...f, enabled: true, label: f.title, storeLine: `Visit AADYA – ${f.address || f.title}`, ...(keep[f.name] || {}) })) })
+  }, 'Store profiles loaded. Check them, then Save settings.')
   const setGroup = (i, k, v) => setSocial({ ...social, hashtagGroups: social.hashtagGroups.map((g, j) => (j === i ? { ...g, [k]: v } : g)) })
 
   return (
@@ -34,6 +43,7 @@ export default function SocialSettings() {
       <SocialHead sub="Connections and posting rules. Secret keys live only in AWS Secrets Manager and are never shown here." />
       <SocialTabs />
       {params.get('yt') === 'connected' && <div className="note teal">YouTube connected.</div>}
+      {params.get('gbp') === 'connected' && <div className="note teal">Google Business Profile connected. Click "Load my store profiles" below.</div>}
       {params.get('yt') && params.get('yt') !== 'connected' && <div className="note warn">YouTube wasn't connected. Try again.</div>}
       <div className="row" style={{ justifyContent: 'flex-end' }}><button className="primary" disabled={busy} onClick={saveAll}>Save settings</button></div>
 
@@ -62,6 +72,32 @@ export default function SocialSettings() {
             <button disabled={busy || !c.youtube.configured} onClick={connectYt}>{c.youtube.connected ? 'Reconnect YouTube' : 'Connect YouTube'}</button>
             <label className="field">Visibility<select value={social.youtubePrivacy} onChange={(e) => setSocial({ ...social, youtubePrivacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></label>
             <div className="note warn small">YouTube keeps uploads private until the Google project passes YouTube's audit. Apply from Google Cloud once uploads work.</div>
+          </section>
+          <section className="card">
+            <div className="row between"><h3>Google Business Profile</h3><Status ok={c.google.business}>{c.google.business ? 'Connected' : 'Not connected'}</Status></div>
+            <div className="small">Each approved reel gets a 30-second clip. On the days below, one reel goes to each store: the clip into Photos &amp; Videos, plus an Update post with its cover photo and a Shop or Call button.</div>
+            {!c.trim?.configured && <div className="note warn small">Video trimming isn't switched on on the server yet.</div>}
+            <div className="row">
+              <button disabled={busy || !c.google.clientSecret} onClick={connectGbp}>{c.google.business ? 'Reconnect Google' : 'Connect Google (aadyatrends4u@gmail.com)'}</button>
+              {c.google.business && <button disabled={busy} onClick={loadStores}>Load my store profiles</button>}
+            </div>
+            {(g.locations || []).map((l) => (
+              <div key={l.name} className="gstore">
+                <label className="check"><input type="checkbox" checked={l.enabled !== false} onChange={(e) => setLoc(l.name, { enabled: e.target.checked })} />{l.title}</label>
+                <label className="field">Short name<input value={l.label || ''} placeholder="Temple Street" onChange={(e) => setLoc(l.name, { label: e.target.value })} /></label>
+                <label className="field">Line added to its posts<input value={l.storeLine || ''} onChange={(e) => setLoc(l.name, { storeLine: e.target.value })} /></label>
+              </div>
+            ))}
+            <label className="check"><input type="checkbox" checked={g.enabled !== false} onChange={(e) => setG({ enabled: e.target.checked })} />Post to Google automatically</label>
+            <div className="row" role="group" aria-label="Google posting days">
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+                <button key={d} type="button" className={'sm' + (g.days.includes(d) ? ' primary' : '')} aria-pressed={g.days.includes(d)}
+                  onClick={() => setG({ days: g.days.includes(d) ? g.days.filter((x) => x !== d) : [...g.days, d] })}>{d}</button>
+              ))}
+            </div>
+            <label className="field">Post at<select value={g.hour} onChange={(e) => setG({ hour: Number(e.target.value) })}>
+              {[9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((h) => <option key={h} value={h}>{h > 12 ? h - 12 : h}:00 {h >= 12 ? 'PM' : 'AM'}</option>)}</select></label>
+            <div className="note warn small">Google has to approve this app's access to Business Profiles once (a free form). Until then, connecting works but posts will fail.</div>
           </section>
           <section className="card">
             <div className="row between"><h3>WhatsApp alerts (Wati)</h3><Status ok={c.wati.configured}>{c.wati.configured ? 'Connected' : 'Not set'}</Status></div>

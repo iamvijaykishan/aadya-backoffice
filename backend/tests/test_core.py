@@ -402,3 +402,72 @@ class CaptionTests(unittest.TestCase):
         self.assertNotIn("reel 01", c)
         self.assertEqual(captions.youtube_title({"title": "2026 11 21 reel 01", "caption": "✨ Look fabulous instantly ✨\nmore"}), "Look fabulous instantly #Shorts")
         self.assertEqual(captions.youtube_title({"title": "Banarasi blouse"}), "Banarasi blouse #Shorts")
+
+
+class GoogleTests(unittest.TestCase):
+    def test_clip_job_and_window(self):
+        from app import clips
+        job = clips.job_settings("b", "4-approved/x-v1.mp4", "2026-12-14-banarasi", 4)
+        clip = job["Inputs"][0]["InputClippings"][0]
+        self.assertEqual((clip["StartTimecode"], clip["EndTimecode"]), ("00:00:04:00", "00:00:34:00"))
+        self.assertEqual(job["OutputGroups"][0]["Outputs"][0]["ContainerSettings"]["Mp4Settings"]["MoovPlacement"], "PROGRESSIVE_DOWNLOAD")
+        self.assertTrue(job["OutputGroups"][0]["OutputGroupSettings"]["FileGroupSettings"]["Destination"].startswith("s3://b/7-google/"))
+        fake = mock.Mock()
+        fake.create_job.return_value = {"Job": {"Id": "j1"}}
+        with mock.patch.object(clips, "mc", return_value=fake), mock.patch.dict(os.environ, {"MC_ROLE": "arn:role"}):
+            c = clips.start({"id": "r1", "title": "Banarasi Silk Blouse", "videoKey": "4-approved/a.mp4", "durationSec": 20}, "b", 10)
+        self.assertEqual((c["start"], c["end"]), (0, 20))           # short reel: window stays inside the video
+        self.assertTrue(c["videoKey"].startswith("7-google/") and c["videoKey"].endswith("-banarasi-silk-blouse-google.mp4"))
+        fake.get_job.return_value = {"Job": {"Status": "COMPLETE", "OutputGroupDetails": []}}
+        with mock.patch.object(clips, "mc", return_value=fake):
+            self.assertEqual(clips.poll(c)["state"], "ready")
+        fake.get_job.return_value = {"Job": {"Status": "ERROR", "ErrorMessage": "bad input"}}
+        with mock.patch.object(clips, "mc", return_value=fake):
+            self.assertEqual(clips.poll(c)["error"], "bad input")
+
+    def test_google_post_text_and_button(self):
+        from app import gbp
+        cap = ("✨ Banarasi ✨\n\nLovely blouse 🌸\n\n🛍️ Shop online: www.goaadya.com\n📲 DM or WhatsApp: +91 8891697205\n\n"
+               "📍 Visit our stores\n\n#AADYA #GoAadya")
+        t = gbp.post_text(cap, "At AADYA Ponnurunni, Vyttila")
+        self.assertNotIn("8891697205", t)
+        self.assertNotIn("#AADYA", t)
+        self.assertIn("goaadya.com", t)
+        self.assertTrue(t.endswith("At AADYA Ponnurunni, Vyttila"))
+        self.assertEqual(gbp.button_for({"link": "https://goaadya.com/products/x"}, {}), {"actionType": "SHOP", "url": "https://goaadya.com/products/x"})
+        self.assertEqual(gbp.button_for({"storeOnly": True, "link": "x"}, {}), {"actionType": "CALL"})
+        self.assertLessEqual(len(gbp.post_text("word " * 600)), 1500)
+
+    def test_post_to_both_stores(self):
+        from app import gbp, social as soc
+        locs = [{"name": "locations/1", "account": "accounts/9", "label": "Temple Street", "storeLine": "At Temple Street"},
+                {"name": "locations/2", "account": "accounts/9", "label": "Ponnurunni", "storeLine": "At Ponnurunni"}]
+        s = {"google": {"locations": locs}}
+        r = {"id": "r1", "status": "published", "caption": "Hi", "googleClip": {"state": "ready", "videoKey": "7-google/a-google.mp4", "coverKey": "7-google/a-cover.0000000.jpg"}}
+        calls = []
+        with mock.patch.object(soc, "download_url", side_effect=lambda k, *a, **kw: "https://s3/" + k), \
+             mock.patch.object(soc, "save_reel", side_effect=lambda x: x), \
+             mock.patch.object(gbp, "upload_video", side_effect=lambda cid, loc, url: calls.append(("v", loc["name"], url)) or "m-" + loc["name"]), \
+             mock.patch.object(gbp, "create_post", side_effect=lambda cid, loc, text, photo, btn: calls.append(("p", loc["name"], text)) or {"name": "p-" + loc["name"]}):
+            out = soc.post_to_google(r, {"googleClientId": "c"}, s)
+        self.assertEqual(len(calls), 4)
+        self.assertIn(("p", "locations/2", "Hi\n\nAt Ponnurunni"), calls)
+        self.assertTrue(out["googlePostedAt"])
+        # a failed store is retried next time without re-posting the store that worked
+        r2 = {**r, "google": {"locations/1": {"media": "m", "post": "p", "store": "Temple Street"}, "locations/2": {"store": "Ponnurunni", "error": "x"}}}
+        r2.pop("googlePostedAt", None)
+        calls.clear()
+        with mock.patch.object(soc, "download_url", return_value="u"), mock.patch.object(soc, "save_reel", side_effect=lambda x: x), \
+             mock.patch.object(gbp, "upload_video", side_effect=lambda *a: calls.append("v") or "m2"), \
+             mock.patch.object(gbp, "create_post", side_effect=lambda *a: calls.append("p") or {"name": "p2"}):
+            soc.post_to_google(r2, {"googleClientId": "c"}, s)
+        self.assertEqual(calls, ["v", "p"])
+
+    def test_next_for_google_prefers_posted(self):
+        from app import social as soc
+        ready = {"state": "ready"}
+        reels = [{"id": "a", "status": "approved", "approvedAt": "2026-12-01", "googleClip": ready},
+                 {"id": "b", "status": "published", "publishedAt": "2026-12-05", "googleClip": ready},
+                 {"id": "c", "status": "published", "publishedAt": "2026-12-02", "googleClip": ready, "googlePostedAt": "x"},
+                 {"id": "d", "status": "published", "publishedAt": "2026-12-01", "googleClip": ready, "googleOn": False}]
+        self.assertEqual(soc.next_for_google(reels)["id"], "b")

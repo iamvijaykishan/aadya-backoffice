@@ -4,6 +4,7 @@ import { api, fmtTime } from '../api.js'
 import { useT } from '../i18n.jsx'
 import { Loading, useAction, useApi } from '../ui.jsx'
 import { isFileTitle, PhonePreview, RejectModal, SocialHead, SocialTabs } from './Pipeline.jsx'
+import GoogleCard from './GoogleCard.jsx'
 
 const STEP_LABEL = { ig: 'Instagram reel', story: 'Instagram story', fb: 'Facebook reel', yt: 'YouTube Shorts' }
 
@@ -114,6 +115,8 @@ export default function Compose() {
             <label className="check"><input type="checkbox" disabled={!editable} checked={!!p.youtube} onChange={(e) => setP('youtube', e.target.checked)} />YouTube Shorts</label>
             {p.youtube && <label className="field">YouTube title<input disabled={!editable} maxLength={100} value={r.ytTitle || ''} placeholder={(r.title || '') + ' · AADYA #Shorts'} onChange={(e) => set('ytTitle', e.target.value)} /></label>}
           </section>
+
+          {['approved', 'publishing', 'published', 'failed'].includes(r.status) && <GoogleCard reel={r} onChange={(n) => setR(n)} />}
 
           {['approved', 'failed'].includes(r.status) && (
             <section className="card">

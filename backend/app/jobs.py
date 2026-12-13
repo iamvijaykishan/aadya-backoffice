@@ -81,7 +81,29 @@ def _tick():
 
     if started:
         social.replan(s, _grid(), now)
-    return {"ingested": len(added), "started": started, "advanced": advanced}
+
+    # Google: finish trimmed clips, then post one reel to the store profiles on the chosen days.
+    google = {}
+    everything = social.list_reels()
+    google["clipsReady"] = social.poll_google_clips(everything)
+    g = social.google_cfg(s)
+    gday = db.get("CONFIG", "googleday") or {}
+    if (g["enabled"] and g["locations"] and social.DAY_NAMES[now.weekday()] in g["days"]
+            and now.hour >= g["hour"] and gday.get("day") != today):
+        from . import gbp
+        if gbp.connected():
+            r = social.next_for_google(social.list_reels())
+            db.put("CONFIG", "googleday", {"day": today, "at": iso(now), "reel": r["id"] if r else None})
+            if r:
+                try:
+                    r = social.post_to_google(r, app, s)
+                    google["posted"] = r["id"]
+                    bad = [v.get("store") for v in (r.get("google") or {}).values() if v.get("error")]
+                    if bad:
+                        social.notify(app, "alert", {"message": f"Google post failed for {', '.join(bad)}: {r.get('title')}"})
+                except ApiError as e:
+                    social.notify(app, "alert", {"message": f"Google post failed: {e}"})
+    return {"ingested": len(added), "started": started, "advanced": advanced, "google": google}
 
 
 def nightly(event=None, context=None):

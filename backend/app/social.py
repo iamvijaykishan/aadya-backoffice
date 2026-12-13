@@ -394,3 +394,93 @@ def make_refresh_copy(r):
     r["reposts"] = int(r.get("reposts", 0)) + 1
     save_reel(r)
     return save_reel(copy)
+
+
+# ---------------- Google Business Profile ----------------
+
+DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def google_cfg(social):
+    g = social.get("google") or {}
+    return {"enabled": g.get("enabled", True), "days": g.get("days") or ["Mon", "Wed", "Fri"], "hour": int(g.get("hour", 11)),
+            "locations": [x for x in (g.get("locations") or []) if x.get("enabled", True)]}
+
+
+def start_google_clip(r, start_at=None):
+    """Cut the 30-second Google clip. Never raises: a failure is shown on the reel instead."""
+    from . import clips
+    if not os.environ.get("MC_ROLE"):
+        r["googleClip"] = {"state": "error", "error": "Video trimming isn't set up on the server yet"}
+        return r
+    try:
+        r["googleClip"] = clips.start(r, BUCKET, start_at)
+    except Exception as e:
+        r["googleClip"] = {"state": "error", "error": str(e)[:300], "start": start_at}
+    return r
+
+
+def poll_google_clips(reels):
+    """Mark finished clips ready; remove the previous clip's files after a re-trim."""
+    from . import clips
+    done = []
+    for r in reels:
+        c = r.get("googleClip") or {}
+        if c.get("state") != "processing":
+            continue
+        try:
+            n = clips.poll(c)
+        except Exception as e:
+            n = dict(c, state="error", error=str(e)[:300])
+        if n.get("state") == "ready" and n.get("old") and n["old"] != n["videoKey"]:
+            for k in (n["old"], n["old"].replace("-google.mp4", "-cover.0000000.jpg")):
+                try:
+                    s3().delete_object(Bucket=BUCKET, Key=k)
+                except Exception:
+                    pass
+            n.pop("old", None)
+        if n != c:
+            r["googleClip"] = n
+            save_reel(r)
+            done.append(r["id"])
+    return done
+
+
+def next_for_google(reels):
+    """Oldest reel with a ready clip that hasn't gone to Google: already-posted reels first."""
+    ok = [r for r in reels if r.get("googleOn", True) and (r.get("googleClip") or {}).get("state") == "ready"
+          and not r.get("googlePostedAt") and r["status"] in ("approved", "publishing", "published")]
+    ok.sort(key=lambda r: (r["status"] != "published", r.get("publishedAt") or r.get("approvedAt") or ""))
+    return ok[0] if ok else None
+
+
+def post_to_google(r, app_cfg, social):
+    """Gallery video + Update post on every chosen store profile. Records each store's result on the reel."""
+    from . import gbp
+    g = google_cfg(social)
+    cid = app_cfg.get("googleClientId")
+    clip = r.get("googleClip") or {}
+    if clip.get("state") != "ready":
+        raise ApiError(400, "The Google clip isn't ready yet")
+    if not g["locations"]:
+        raise ApiError(400, "Choose the store profiles in Settings first")
+    video, cover = download_url(clip["videoKey"], 6 * 3600), download_url(clip["coverKey"], 6 * 3600)
+    results = dict(r.get("google") or {})
+    for loc in g["locations"]:
+        res = dict(results.get(loc["name"]) or {}, store=loc.get("label") or loc.get("title"))
+        try:
+            if not res.get("media"):
+                res["media"] = gbp.upload_video(cid, loc, video)
+            if not res.get("post"):
+                text = gbp.post_text(caption_text(r), loc.get("storeLine", ""))
+                p = gbp.create_post(cid, loc, text, cover, gbp.button_for(r, loc))
+                res["post"], res["postUrl"] = p["name"], p.get("url")
+            res.pop("error", None)
+            res["at"] = iso(now_ist())
+        except Exception as e:
+            res["error"] = str(e)[:300]
+        results[loc["name"]] = res
+    r["google"] = results
+    if all(results[l["name"]].get("post") and results[l["name"]].get("media") for l in g["locations"]):
+        r["googlePostedAt"] = iso(now_ist())
+    return save_reel(r)

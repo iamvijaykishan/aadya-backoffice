@@ -5,7 +5,7 @@ import os
 import re
 import traceback
 
-from . import auth, captions, config, db, meta, roster, secretstore, social, wati, youtube
+from . import auth, captions, config, db, gbp, meta, roster, secretstore, social, wati, youtube
 from .http import ApiError
 from .util import HttpError, body_of, iso, monday_of, new_id, now_ist, parse_iso, response, today_ist
 
@@ -97,6 +97,8 @@ def connections(ev, **_):
     out["youtube"] = yt
     out["wati"] = {"configured": wati.configured()}
     out["ai"] = {"configured": captions.ai_available()}
+    out["google"]["business"] = gbp.connected() if isinstance(out.get("google"), dict) else False
+    out["trim"] = {"configured": bool(os.environ.get("MC_ROLE"))}
     out["storage"] = {"bucket": social.BUCKET, "region": os.environ.get("AWS_REGION")}
     out["secrets"] = {k: v for k, v in secretstore.NAMES.items() if k != "session"}
     return out
@@ -111,11 +113,26 @@ def youtube_connect(ev, **_):
     return {"url": youtube.consent_url(app["googleClientId"], _base_url(ev) + "/api/youtube/callback", state)}
 
 
+@route("GET", "/api/gbp/connect")
+def gbp_connect(ev, **_):
+    app = config.get("app")
+    if not youtube.configured(app.get("googleClientId")):
+        raise HttpError(400, "Add the Google client secret in AWS Secrets Manager first")
+    state = auth.sign({"p": "gbp", "exp": int(now_ist().timestamp()) + 600})
+    # same Google redirect address as YouTube, so nothing changes in Google Cloud
+    return {"url": gbp.consent_url(app["googleClientId"], _base_url(ev) + "/api/youtube/callback", state)}
+
+
 @route("GET", "/api/youtube/callback", public=True)
 def youtube_callback(ev, **_):
     q = ev.get("queryStringParameters") or {}
-    if not auth.user_from_event(ev) or not auth.verify(q.get("state", "")):
+    st = auth.verify(q.get("state", "")) if q.get("state") else None
+    if not auth.user_from_event(ev) or not st:
         return {"statusCode": 302, "headers": {"location": "/social/settings?yt=denied"}, "body": ""}
+    if q.get("code") and st.get("p") == "gbp":
+        app = config.get("app")
+        gbp.exchange_code(app["googleClientId"], q["code"], _base_url(ev) + "/api/youtube/callback")
+        return {"statusCode": 302, "headers": {"location": "/social/settings?gbp=connected"}, "body": ""}
     if q.get("code"):
         app = config.get("app")
         youtube.exchange_code(app["googleClientId"], q["code"], _base_url(ev) + "/api/youtube/callback")
@@ -434,7 +451,7 @@ def _confirm(rid):
 def reel_patch(ev, rid, **_):
     r = social.get_reel(rid)
     allowed = {"title", "code", "link", "price", "notes", "caption", "firstComment", "hashtagGroup", "platforms", "sizes", "shades", "storeOnly",
-               "collaborators", "locationId", "coverOffsetMs", "ytTitle"}
+               "collaborators", "locationId", "coverOffsetMs", "ytTitle", "googleOn", "googleStart", "durationSec"}
     for k, v in body_of(ev).items():
         if k in allowed:
             r[k] = v
@@ -492,6 +509,8 @@ def reel_approve(ev, rid, **_):
     if not (r.get("caption") or "").strip():
         r["caption"] = captions.template_caption(r, config.get("social"))
     social.move_to(r, "approved")
+    if r.get("googleOn", True) and not (r.get("googleClip") or {}).get("state") in ("processing", "ready"):
+        social.start_google_clip(r)
     r.update({"status": "approved", "approvedAt": iso(now_ist()), "approvedBy": ev["_user"]["email"],
               "mode": r.get("mode") or "auto",
               "order": max([x.get("order", 0) for x in social.stack()] + [0]) + 1})
@@ -612,6 +631,51 @@ def reel_mark_posted(ev, rid, **_):
     saved = social.save_reel(r)
     _replan()
     return saved
+
+
+@route("GET", "/api/gbp/locations")
+def gbp_locations(ev, **_):
+    """Store profiles the connected Google account manages, to pick from in Settings."""
+    return gbp.list_locations(config.get("app").get("googleClientId"))
+
+
+@route("POST", "/api/reels/{rid}/google-clip")
+def reel_google_clip(ev, rid, **_):
+    """(Re)cut the 30-second Google clip from the chosen start second. The master is not touched."""
+    r = social.get_reel(rid)
+    d = body_of(ev)
+    if "start" in d:
+        r["googleStart"] = max(0, int(float(d["start"])))
+    if d.get("durationSec"):
+        r["durationSec"] = float(d["durationSec"])
+    if (r.get("googleClip") or {}).get("state") == "processing":
+        raise HttpError(400, "A clip is already being made for this reel. Try again in a minute.")
+    social.start_google_clip(r, r.get("googleStart") or 0)
+    r["googleOn"] = True
+    return social.save_reel(r)
+
+
+@route("GET", "/api/reels/{rid}/google-clip")
+def reel_google_clip_urls(ev, rid, **_):
+    r = social.get_reel(rid)
+    c = r.get("googleClip") or {}
+    out = {k: c.get(k) for k in ("state", "start", "end", "error", "progress", "durationMs")}
+    if c.get("state") == "ready":
+        out["video"] = social.download_url(c["videoKey"], 3600)
+        out["cover"] = social.download_url(c["coverKey"], 3600)
+    out["google"] = r.get("google") or {}
+    out["googlePostedAt"] = r.get("googlePostedAt")
+    return out
+
+
+@route("POST", "/api/reels/{rid}/google-post")
+def reel_google_post(ev, rid, **_):
+    """Post this reel to the store profiles now instead of waiting for the next Google day."""
+    r = social.get_reel(rid)
+    from . import gbp as _g
+    if not _g.connected():
+        raise HttpError(400, "Connect Google Business Profile in Settings first")
+    return social.post_to_google(r, config.get("app"), config.get("social"))
 
 
 @route("GET", "/api/reels/{rid}/download")

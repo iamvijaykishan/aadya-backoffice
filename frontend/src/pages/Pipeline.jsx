@@ -127,6 +127,38 @@ export const isFileTitle = (t) => {
   return [/\breel\s*\d+\b/i, /^\d{4}[\s_.-]\d{1,2}[\s_.-]\d{1,2}\b/, /\bv\d+\s*$/i, /^(img|vid|mov|dsc|pxl|video|clip|final|export|untitled|copy|whatsapp)(?=[\s_\-\d]|$)/i].some((re) => re.test(t))
 }
 
+const mmss = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`
+
+// Picks the 30-second window for the Google profiles clip, using the player above it.
+export function GoogleClipPicker({ vidRef, start, on, onChange }) {
+  const [dur, setDur] = useState(0)
+  const stopAt = useRef(null)
+  useEffect(() => {
+    const t = setInterval(() => {
+      const v = vidRef.current
+      if (v && v.duration && isFinite(v.duration) && Math.abs(v.duration - dur) > 0.5) { setDur(v.duration); onChange({ durationSec: Math.round(v.duration * 10) / 10 }) }
+      if (v && stopAt.current != null && v.currentTime >= stopAt.current) { v.pause(); stopAt.current = null }
+    }, 250)
+    return () => clearInterval(t)
+  })
+  const max = Math.max(0, Math.floor(dur - 30))
+  const s = Math.min(start || 0, max)
+  const end = dur ? Math.min(s + 30, dur) : s + 30
+  const preview = () => { const v = vidRef.current; if (!v) return; v.currentTime = s; stopAt.current = end; v.play() }
+  return (
+    <div className="gclip">
+      <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange({ googleOn: e.target.checked })} />Google profiles clip (30 sec)</label>
+      {on && <>
+        <input type="range" min={0} max={max} step={1} value={s} disabled={!dur || max === 0} aria-label="Clip start"
+          onChange={(e) => onChange({ googleStart: Number(e.target.value) })} />
+        <div className="row between small"><span className="num">{mmss(s)} – {mmss(end)}{dur ? ` of ${mmss(dur)}` : ''}</span>
+          <button type="button" className="sm" disabled={!dur} onClick={preview}>▶ Preview clip</button></div>
+        <span className="small muted">{!dur ? 'Loading the video…' : max === 0 ? 'The reel is 30 seconds or shorter, so all of it is used.' : 'Drag to choose the best 30 seconds. Made automatically when you approve.'}</span>
+      </>}
+    </div>
+  )
+}
+
 const CAP_FIELDS = ['title', 'price', 'link', 'code', 'hashtagGroup', 'notes', 'sizes', 'shades', 'storeOnly']
 
 export function ReviewMode({ reels, startId, onClose, onChanged }) {
@@ -187,7 +219,8 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
   useEffect(() => {
     loadUrl(id); loadUrl(ids[idx + 1])
     const f0 = { title: isFileTitle(r.title) ? '' : (r.title || ''), code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '',
-      notes: r.notes || '', sizes: r.sizes || '', shades: r.shades || '', storeOnly: !!r.storeOnly }
+      notes: r.notes || '', sizes: r.sizes || '', shades: r.shades || '', storeOnly: !!r.storeOnly,
+      googleOn: r.googleOn !== false, googleStart: r.googleStart || 0, durationSec: r.durationSec || '' }
     setCapInfo(null)
     setForm(f0)
     setCapTouched(!!r.caption)
@@ -263,6 +296,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
           <div className="row" style={{ gap: 8 }}>{f('price', 'Price (₹)', '1299')}{f('code', 'Product code', 'AB-1042')}</div>
           <div className="row" style={{ gap: 8 }}>{f('sizes', 'Sizes', '32–38')}{f('shades', 'No. of shades', '9')}</div>
           {f('notes', 'About it (fabric, fit, occasion)', 'Banarasi silk stripe, front buttons, for weddings')}
+          <GoogleClipPicker vidRef={vid} start={form.googleStart} on={form.googleOn !== false} onChange={(ch) => setForm((f) => ({ ...f, ...ch }))} />
           <label className="field">Hashtags<select value={form.hashtagGroup || ''} onChange={(e) => setForm({ ...form, hashtagGroup: e.target.value })}>
             <option value="">None</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}</select></label>
           <label className="field">
