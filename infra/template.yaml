@@ -17,6 +17,18 @@ Parameters:
     MinLength: 24
     Description: Shared secret CloudFront sends to the API so it can't be called directly
 
+  AppDomain:
+    Type: String
+    Default: ''
+    Description: Custom web address such as post.goaadya.com (leave empty to use only the CloudFront address)
+  AppCertArn:
+    Type: String
+    Default: ''
+    Description: ACM certificate in us-east-1 for AppDomain
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref AppDomain, '']]
+
 Resources:
   DataTable:
     Type: AWS::DynamoDB::Table
@@ -410,6 +422,11 @@ Resources:
       DistributionConfig:
         Enabled: true
         Comment: AADYA back office
+        Aliases: !If [HasDomain, [!Ref AppDomain], !Ref 'AWS::NoValue']
+        ViewerCertificate: !If
+          - HasDomain
+          - { AcmCertificateArn: !Ref AppCertArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - !Ref 'AWS::NoValue'
         PriceClass: PriceClass_200
         HttpVersion: http2and3
         DefaultRootObject: index.html
