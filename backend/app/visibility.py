@@ -41,8 +41,10 @@ LISTING_SITES = {
     "instagram.com": "Instagram", "youtube.com": "YouTube", "reddit.com": "Reddit", "quora.com": "Quora",
     "indiamart.com": "IndiaMART", "magicpin.in": "magicpin", "wedmegood.com": "WedMeGood",
     "weddingwire.in": "WeddingWire", "shaadisaga.com": "ShaadiSaga", "zoutons.com": "Zoutons",
-    "lbb.in": "LBB", "medium.com": "Medium", "wikipedia.org": "Wikipedia",
+    "lbb.in": "LBB", "medium.com": "Medium",
 }
+# Sites a shop can't get itself onto; never suggested as fixes.
+NO_OUTREACH = ("wikipedia.org", "wikimedia.org", "gov.in", "nic.in")
 
 
 # ---------------- keys and costs ----------------
@@ -707,7 +709,7 @@ def build_fixes(run=None, audit=None, cfg=None):
         # 2. Listing and review sites the engines trust for competitors but never for AADYA.
         own = tuple(cfg["profile"].get("domains") or ["-"])
         for s in source_map(items, cfg):
-            if s["own"] or s["withBrand"] or s["answers"] < 2:
+            if s["own"] or s["withBrand"] or s["answers"] < 2 or s["domain"].endswith(NO_OUTREACH):
                 continue
             site = s["site"] or s["domain"]
             listing = bool(s["site"])
@@ -718,7 +720,7 @@ def build_fixes(run=None, audit=None, cfg=None):
                            if s["withCompetitors"] else f"Cited in {s['answers']} answers that didn't name AADYA."),
                 "action": (f"Create or claim AADYA's {site} listing with the same name, address, phone and timings as Google."
                            if listing else f"Ask {s['domain']} to include AADYA (send product photos, store details)."),
-                "evidence": [s["domain"]], "impact": min(10, 2 + s["answers"]), "effort": 1 if listing else 3,
+                "evidence": [s["domain"]], "impact": min(10, 2 + s["answers"]), "effort": 2 if listing else 3,
                 "domain": s["domain"], "own": s["domain"].endswith(own)})
         # 3. Negative mentions.
         neg = [a for a in items if a.get("sentiment") == "negative"]
