@@ -160,7 +160,7 @@ def best_times(insights, followers, tz_shift_minutes=810):
     return grid, len(insights)
 
 
-def plan_autopilot(reels, social, grid, now=None):
+def plan_autopilot(reels, social, grid, now=None, posted=None):
     """Give every unlocked auto reel in the stack a slot. Fixed reels keep their time.
 
     Returns {reel_id: {"slotAt": iso, "pct": float}}.
@@ -171,6 +171,10 @@ def plan_autopilot(reels, social, grid, now=None):
     gap = int(social.get("minGapHours", 3))
     days_ok = set(social.get("autopilotDays", WEEKDAYS))
     taken = {}  # date -> [hours]
+    for r in posted or []:   # reels already posted (or posting) count toward their day's limit
+        at = parse_iso(r.get("publishedAt") or r.get("startedAt") or "")
+        if at:
+            taken.setdefault(at.date(), []).append(at.hour + at.minute / 60)
     for r in reels:
         at = parse_iso(r.get("fixedAt")) if r.get("mode") == "fixed" else None
         if r.get("mode") == "auto" and r.get("lockedAt") and r.get("slotAt"):
@@ -233,7 +237,10 @@ def stack(reels=None):
 def replan(social, grid, now=None):
     reels = list_reels()
     st = stack(reels)
-    slots = plan_autopilot(st, social, grid, now)
+    recent = (now or now_ist()) - dt.timedelta(days=2)
+    posted = [r for r in reels if r["status"] in ("publishing", "published") and not r.get("postedOutside")
+              and (parse_iso(r.get("publishedAt") or r.get("startedAt") or "") or recent) > recent]
+    slots = plan_autopilot(st, social, grid, now, posted)
     for r in st:
         if r.get("mode", "auto") != "auto" or r.get("lockedAt"):
             continue
@@ -277,6 +284,7 @@ def caption_text(r):
 
 def begin_publish(r):
     r["status"] = "publishing"
+    r["startedAt"] = iso(now_ist())
     r["steps"] = {"ig": {"state": "todo"}}
     p = r.get("platforms") or {}
     if p.get("story"):

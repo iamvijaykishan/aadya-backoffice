@@ -498,3 +498,14 @@ class GoogleTests(unittest.TestCase):
                 r = soc.advance(r, {"meta": {"igUserId": "1", "pageId": "2"}, "googleClientId": "c"}, {})
         self.assertEqual((r["status"], r["steps"]["yt"]["videoId"], r["publishedAt"]), ("published", "vid1", "2026-12-13T18:45:00+05:30"))
         mv.assert_not_called()
+
+    def test_autopilot_counts_reels_posted_today(self):
+        from app import social as soc
+        now = dt.datetime(2026, 12, 13, 19, 25, tzinfo=IST)
+        s = {"windowStart": 18, "windowEnd": 22, "reelsPerDay": 1}
+        q = [{"id": "a", "mode": "auto", "order": 1}, {"id": "b", "mode": "auto", "order": 2}]
+        posted = [{"id": "p", "publishedAt": "2026-12-13T18:45:00+05:30"}]
+        out = soc.plan_autopilot(q, s, {}, now, posted)
+        self.assertEqual((out["a"]["slotAt"][:10], out["b"]["slotAt"][:10]), ("2026-12-14", "2026-12-15"))
+        out2 = soc.plan_autopilot(q, s, {}, now, [])
+        self.assertEqual(out2["a"]["slotAt"][:10], "2026-12-13")   # without the posted reel it would have taken tonight
