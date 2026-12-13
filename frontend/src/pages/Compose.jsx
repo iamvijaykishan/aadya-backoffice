@@ -32,7 +32,7 @@ export default function Compose() {
   const social = cfg.data.social
   const set = (k, v) => setR({ ...r, [k]: v })
   const setP = (k, v) => setR({ ...r, platforms: { ...(r.platforms || {}), [k]: v } })
-  const fields = ['title', 'code', 'link', 'price', 'notes', 'sizes', 'shades', 'storeOnly', 'caption', 'firstComment', 'hashtagGroup', 'platforms', 'collaborators', 'ytTitle']
+  const fields = ['title', 'code', 'link', 'price', 'notes', 'sizes', 'shades', 'storeOnly', 'coverOffsetMs', 'caption', 'firstComment', 'hashtagGroup', 'platforms', 'collaborators', 'ytTitle']
   const saveDetails = () => api('/reels/' + r.id, { method: 'PATCH', body: Object.fromEntries(fields.map((k) => [k, r[k]])) })
   const save = () => run(async () => { setR(await saveDetails()) }, 'Saved')
   const draft = (ai) => run(async () => {
@@ -113,6 +113,9 @@ export default function Compose() {
             <label className="check"><input type="checkbox" disabled={!editable} checked={!!p.story} onChange={(e) => setP('story', e.target.checked)} />Share to Story too</label>
             <label className="check"><input type="checkbox" disabled={!editable} checked={!!p.facebook} onChange={(e) => setP('facebook', e.target.checked)} />Facebook reel</label>
             <label className="check"><input type="checkbox" disabled={!editable} checked={!!p.youtube} onChange={(e) => setP('youtube', e.target.checked)} />YouTube Shorts</label>
+            <label className="field">Thumbnail at (seconds into the reel)<input disabled={!editable} type="number" min={0} step={0.5}
+              value={r.coverOffsetMs == null || r.coverOffsetMs === '' ? '' : Number(r.coverOffsetMs) / 1000} placeholder="2 (default)"
+              onChange={(e) => set('coverOffsetMs', e.target.value === '' ? '' : Math.round(Number(e.target.value) * 1000))} /></label>
             {p.youtube && <label className="field">YouTube title<input disabled={!editable} maxLength={100} value={r.ytTitle || ''} placeholder={(r.title || '') + ' · AADYA #Shorts'} onChange={(e) => set('ytTitle', e.target.value)} /></label>}
           </section>
 

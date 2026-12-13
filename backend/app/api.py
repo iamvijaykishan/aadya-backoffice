@@ -508,7 +508,8 @@ def reel_approve(ev, rid, **_):
         raise HttpError(400, f"Give this reel its product name before approving. \"{r.get('title') or 'Untitled'}\" is the file name and would show on YouTube.")
     if not (r.get("caption") or "").strip():
         r["caption"] = captions.template_caption(r, config.get("social"))
-    social.move_to(r, "approved")
+    social.rename_for_product(r)
+    social.move_to(r, "approved", social.file_name(r))
     if r.get("googleOn", True) and not (r.get("googleClip") or {}).get("state") in ("processing", "ready"):
         social.start_google_clip(r)
     r.update({"status": "approved", "approvedAt": iso(now_ist()), "approvedBy": ev["_user"]["email"],

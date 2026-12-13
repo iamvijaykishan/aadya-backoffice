@@ -471,3 +471,16 @@ class GoogleTests(unittest.TestCase):
                  {"id": "c", "status": "published", "publishedAt": "2026-12-02", "googleClip": ready, "googlePostedAt": "x"},
                  {"id": "d", "status": "published", "publishedAt": "2026-12-01", "googleClip": ready, "googleOn": False}]
         self.assertEqual(soc.next_for_google(reels)["id"], "b")
+
+    def test_cover_frame_and_product_names(self):
+        from app import clips, social as soc
+        self.assertEqual(soc.cover_ms({}), 2000)
+        self.assertEqual(soc.cover_ms({"coverOffsetMs": "3500"}), 3500)
+        fake = mock.Mock(); fake.create_job.return_value = {"Job": {"Id": "j"}}
+        with mock.patch.object(clips, "mc", return_value=fake), mock.patch.dict(os.environ, {"MC_ROLE": "r"}):
+            c = clips.start({"id": "r1", "title": "Premium Plain Silk", "videoKey": "a.mp4", "coverOffsetMs": 7000}, "b", 4)
+        self.assertTrue(c["coverKey"].endswith("-cover.0000003.jpg"))   # 7 s into the reel = 3 s into a clip starting at 4 s
+        r = {"id": "r1", "title": "Premium Plain Silk - Sleeveless", "slug": "2026-11-21-reel-09"}
+        with mock.patch.object(soc, "list_reels", return_value=[{"id": "x", "slug": "premium-plain-silk-sleeveless"}]):
+            soc.rename_for_product(r)
+        self.assertEqual(r["slug"], "premium-plain-silk-sleeveless-2")

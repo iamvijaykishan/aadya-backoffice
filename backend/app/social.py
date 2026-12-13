@@ -258,6 +258,18 @@ def due_at(r):
 
 # ---------- publishing ----------
 
+DEFAULT_COVER_MS = 2000  # editors' reels fade in from black, so never use the very first frame
+
+
+def cover_ms(r):
+    """The frame Instagram shows as the thumbnail: the one chosen in review, else 2 seconds in."""
+    v = r.get("coverOffsetMs")
+    try:
+        return max(0, int(float(v))) if v not in (None, "") else DEFAULT_COVER_MS
+    except (TypeError, ValueError):
+        return DEFAULT_COVER_MS
+
+
 def caption_text(r):
     from . import captions, config
     return captions.strip_expired_offer((r.get("caption") or "").strip(), config.get("social"))
@@ -290,7 +302,7 @@ def advance(r, app_cfg, social):
                 ig_id, download_url(key, 7200), caption_text(r),
                 share_to_feed=(r.get("platforms") or {}).get("shareToFeed", True),
                 cover_url=download_url(r["coverKey"], 7200) if r.get("coverKey") else None,
-                thumb_offset_ms=r.get("coverOffsetMs"), collaborators=r.get("collaborators"),
+                thumb_offset_ms=cover_ms(r), collaborators=r.get("collaborators"),
                 location_id=r.get("locationId"))
             ig["state"] = "processing"
         if ig["state"] == "processing":
@@ -407,6 +419,19 @@ def google_cfg(social):
             "locations": [x for x in (g.get("locations") or []) if x.get("enabled", True)]}
 
 
+def rename_for_product(r):
+    """Name the files after the product once it has a real name (not the editor's file name)."""
+    from . import captions
+    name = captions.product_name(r)
+    if not name:
+        return r
+    new = slugify(name)
+    if new and not (r.get("slug") or "").startswith(new):
+        taken = {x.get("slug") for x in list_reels() if x["id"] != r["id"]}
+        r["slug"] = unique_slug(new, taken)
+    return r
+
+
 def start_google_clip(r, start_at=None):
     """Cut the 30-second Google clip. Never raises: a failure is shown on the reel instead."""
     from . import clips
@@ -432,6 +457,14 @@ def poll_google_clips(reels):
             n = clips.poll(c)
         except Exception as e:
             n = dict(c, state="error", error=str(e)[:300])
+        if n.get("state") == "ready" and n.get("coverPrefix"):
+            for k, _ in list_keys(n["coverPrefix"]):       # keep only the chosen cover frame
+                if k != n["coverKey"]:
+                    try:
+                        s3().delete_object(Bucket=BUCKET, Key=k)
+                    except Exception:
+                        pass
+            n.pop("coverPrefix", None)
         if n.get("state") == "ready" and n.get("old") and n["old"] != n["videoKey"]:
             for k in (n["old"], n["old"].replace("-google.mp4", "-cover.0000000.jpg")):
                 try:

@@ -76,7 +76,7 @@ def job_settings(bucket, src_key, dest_base, start, end=None):
                     "VideoDescription": {
                         "Width": 720, "Height": 1280, "ScalingBehavior": "FIT",
                         "CodecSettings": {"Codec": "FRAME_CAPTURE", "FrameCaptureSettings": {
-                            "FramerateNumerator": 1, "FramerateDenominator": 1, "MaxCaptures": 1, "Quality": 85}},
+                            "FramerateNumerator": 1, "FramerateDenominator": 1, "MaxCaptures": CLIP_SECONDS, "Quality": 85}},
                     },
                 }],
             },
@@ -93,10 +93,12 @@ def start(r, bucket=None, start_at=None):
         s = max(0, int(dur - CLIP_SECONDS))
     e = int(min(s + CLIP_SECONDS, dur)) if dur else s + CLIP_SECONDS
     dest = base_name(r)
+    from .social import cover_ms
+    idx = int(min(max(round(cover_ms(r) / 1000 - s), 0), max(e - s - 1, 0)))
     job = mc().create_job(Role=os.environ["MC_ROLE"], Settings=job_settings(bucket, r["videoKey"], dest, s, e),
                           Tags={"app": "aadya-backoffice"}, StatusUpdateInterval="SECONDS_60")["Job"]
     return {"state": "processing", "jobId": job["Id"], "start": s, "end": e,
-            "videoKey": f"{FOLDER}{dest}-google.mp4", "coverKey": f"{FOLDER}{dest}-cover.0000000.jpg",
+            "videoKey": f"{FOLDER}{dest}-google.mp4", "coverKey": f"{FOLDER}{dest}-cover.{idx:07d}.jpg", "coverPrefix": f"{FOLDER}{dest}-cover.",
             "startedAt": iso(now_ist()), "old": (r.get("googleClip") or {}).get("videoKey")}
 
 

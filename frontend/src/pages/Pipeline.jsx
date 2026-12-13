@@ -129,6 +129,24 @@ export const isFileTitle = (t) => {
 
 const mmss = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`
 
+// Picks the Instagram thumbnail: the frame showing in the player when the button is pressed.
+export function CoverPicker({ vidRef, coverMs, onChange }) {
+  const ms = coverMs === '' || coverMs == null ? 2000 : Number(coverMs)
+  const take = () => { const v = vidRef.current; if (v) onChange({ coverOffsetMs: Math.round(v.currentTime * 1000) }) }
+  const show = () => { const v = vidRef.current; if (v) { v.pause(); v.currentTime = ms / 1000 } }
+  return (
+    <div className="gclip">
+      <div className="row between"><strong className="small">Thumbnail (cover)</strong>
+        <span className="small num">{mmss(ms / 1000)}{coverMs === '' || coverMs == null ? ' (default)' : ''}</span></div>
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="sm primary" onClick={take}>Use this frame as thumbnail</button>
+        <button type="button" className="sm" onClick={show}>Show thumbnail</button>
+      </div>
+      <span className="small muted">Pause on the best frame, then press the button. Without a choice, the frame at 0:02 is used, because these reels start black.</span>
+    </div>
+  )
+}
+
 // Picks the 30-second window for the Google profiles clip, using the player above it.
 export function GoogleClipPicker({ vidRef, start, on, onChange }) {
   const [dur, setDur] = useState(0)
@@ -220,7 +238,8 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
     loadUrl(id); loadUrl(ids[idx + 1])
     const f0 = { title: isFileTitle(r.title) ? '' : (r.title || ''), code: r.code || '', price: r.price || '', link: r.link || '', hashtagGroup: r.hashtagGroup || '', caption: r.caption || '',
       notes: r.notes || '', sizes: r.sizes || '', shades: r.shades || '', storeOnly: !!r.storeOnly,
-      googleOn: r.googleOn !== false, googleStart: r.googleStart || 0, durationSec: r.durationSec || '' }
+      googleOn: r.googleOn !== false, googleStart: r.googleStart || 0, durationSec: r.durationSec || '',
+      coverOffsetMs: r.coverOffsetMs ?? '' }
     setCapInfo(null)
     setForm(f0)
     setCapTouched(!!r.caption)
@@ -296,6 +315,7 @@ export function ReviewMode({ reels, startId, onClose, onChanged }) {
           <div className="row" style={{ gap: 8 }}>{f('price', 'Price (₹)', '1299')}{f('code', 'Product code', 'AB-1042')}</div>
           <div className="row" style={{ gap: 8 }}>{f('sizes', 'Sizes', '32–38')}{f('shades', 'No. of shades', '9')}</div>
           {f('notes', 'About it (fabric, fit, occasion)', 'Banarasi silk stripe, front buttons, for weddings')}
+          <CoverPicker vidRef={vid} coverMs={form.coverOffsetMs} onChange={(ch) => setForm((f) => ({ ...f, ...ch }))} />
           <GoogleClipPicker vidRef={vid} start={form.googleStart} on={form.googleOn !== false} onChange={(ch) => setForm((f) => ({ ...f, ...ch }))} />
           <label className="field">Hashtags<select value={form.hashtagGroup || ''} onChange={(e) => setForm({ ...form, hashtagGroup: e.target.value })}>
             <option value="">None</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}</select></label>
