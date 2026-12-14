@@ -118,3 +118,27 @@ def poll(clip):
     if st in ("ERROR", "CANCELED"):
         return dict(clip, state="error", error=(job.get("ErrorMessage") or st)[:300])
     return dict(clip, progress=job.get("JobPercentComplete"))
+
+
+def no_music_settings(bucket, src_key, dest_base):
+    """Same video, audio track dropped. Used for YouTube when the reel has a film song."""
+    return {
+        "TimecodeConfig": {"Source": "ZEROBASED"},
+        "Inputs": [{"FileInput": f"s3://{bucket}/{src_key}", "TimecodeSource": "ZEROBASED", "VideoSelector": {}}],
+        "OutputGroups": [{"Name": "File", "OutputGroupSettings": {"Type": "FILE_GROUP_SETTINGS",
+                                                                 "FileGroupSettings": {"Destination": f"s3://{bucket}/{FOLDER}{dest_base}"}},
+                          "Outputs": [{"NameModifier": "-yt-nomusic",
+                                       "ContainerSettings": {"Container": "MP4", "Mp4Settings": {"MoovPlacement": "PROGRESSIVE_DOWNLOAD"}},
+                                       "VideoDescription": {"CodecSettings": {"Codec": "H_264", "H264Settings": {
+                                           "RateControlMode": "QVBR", "QvbrSettings": {"QvbrQualityLevel": 8},
+                                           "MaxBitrate": 8000000, "SceneChangeDetect": "TRANSITION_DETECTION"}}}}]}],
+    }
+
+
+def start_no_music(r, bucket=None):
+    """Start the music-free copy for YouTube. Returns {jobId, file, state}."""
+    bucket = bucket or os.environ["MEDIA_BUCKET"]
+    dest = base_name(r)
+    job = mc().create_job(Role=os.environ["MC_ROLE"], Settings=no_music_settings(bucket, r["videoKey"], dest),
+                          Tags={"app": "aadya-backoffice"})["Job"]
+    return {"state": "processing", "jobId": job["Id"], "file": f"{FOLDER}{dest}-yt-nomusic.mp4", "startedAt": iso(now_ist())}

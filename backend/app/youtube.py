@@ -92,3 +92,25 @@ def set_privacy(client_id, video_id, privacy):
     request("PUT", "https://www.googleapis.com/youtube/v3/videos", params={"part": "status"},
             json_body={"id": video_id, "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}},
             headers={"Authorization": f"Bearer {tok}"})
+
+
+def video_status(client_id, video_id):
+    """Is the video playable? Returns {"blocked": bool, "reason": str}. Needs the youtube.readonly scope."""
+    tok = access_token(client_id)
+    r = request("GET", "https://www.googleapis.com/youtube/v3/videos",
+                params={"part": "status,contentDetails", "id": video_id}, headers={"Authorization": f"Bearer {tok}"})
+    items = r.get("items") or []
+    if not items:
+        return {"blocked": True, "reason": "Video not found on YouTube (removed)"}
+    v = items[0]
+    st = v.get("status") or {}
+    if st.get("uploadStatus") in ("rejected", "failed", "deleted"):
+        why = st.get("rejectionReason") or st.get("failureReason") or st.get("uploadStatus")
+        return {"blocked": True, "reason": f"YouTube {st.get('uploadStatus')} it ({why})"}
+    rr = (v.get("contentDetails") or {}).get("regionRestriction") or {}
+    blocked = rr.get("blocked") or []
+    if "allowed" in rr and "IN" not in (rr.get("allowed") or []):
+        return {"blocked": True, "reason": "Blocked in India (copyright claim)"}
+    if "IN" in blocked or len(blocked) > 50:
+        return {"blocked": True, "reason": "Blocked by a copyright claim (usually the music)"}
+    return {"blocked": False, "reason": ""}

@@ -36,6 +36,9 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("ytStatus"):
+        from . import youtube
+        return {v: youtube.video_status(config.get("app").get("googleClientId"), v) for v in event["ytStatus"]}
     if isinstance(event, dict) and event.get("ytReplace"):
         # Replace a blocked YouTube Short (e.g. music copyright claim) with another file; the old one is made private.
         from . import captions, youtube
@@ -166,8 +169,34 @@ def _tick():
                         social.notify(app, "alert", {"message": f"Google post failed for {', '.join(bad)}: {r.get('title')}"})
                 except ApiError as e:
                     social.notify(app, "alert", {"message": f"Google post failed: {e}"})
+    ytc = check_youtube_shorts(app)
     vis = vis_work(200) if visibility.active_run() else None
-    return {"ingested": len(added), "started": started, "advanced": advanced, "google": google, "visibility": vis}
+    return {"ingested": len(added), "started": started, "advanced": advanced, "google": google, "youtubeChecks": ytc, "visibility": vis}
+
+
+def check_youtube_shorts(app, now=None):
+    """Check each Short once, 45 minutes to 3 days after upload, for copyright blocks."""
+    from . import youtube
+    from .util import parse_iso
+    now = now or now_ist()
+    cid = app.get("googleClientId")
+    out = []
+    if not (youtube.configured(cid) and youtube.connected()):
+        return out
+    for r in social.list_reels("published"):
+        yt = (r.get("steps") or {}).get("yt") or {}
+        if yt.get("state") != "done" or not yt.get("videoId") or yt.get("checkedAt"):
+            continue
+        at = parse_iso(yt.get("uploadedAt") or r.get("publishedAt"))
+        if not at or not (dt.timedelta(minutes=45) <= now - at <= dt.timedelta(days=3)):
+            continue
+        try:
+            out.append(social.check_youtube(r, cid, app))
+        except Exception:
+            traceback.print_exc()
+        if len(out) >= 3:
+            break
+    return out
 
 
 def vis_work(seconds):

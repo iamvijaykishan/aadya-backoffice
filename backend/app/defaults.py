@@ -77,6 +77,7 @@ SOCIAL = {
     "editorLinkDays": 30,
     "google": {"enabled": True, "days": ["Mon", "Wed", "Fri"], "hour": 11, "locations": []},
     "youtubePrivacy": "public",
+    "youtubeNoMusic": True,     # film songs get Shorts blocked; untick per reel when the music is royalty-free
     "inboxCheckHour": 9,
 }
 

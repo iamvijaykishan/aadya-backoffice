@@ -495,7 +495,7 @@ class GoogleTests(unittest.TestCase):
             with mock.patch.object(soc.youtube, "configured", return_value=True), mock.patch.object(soc.youtube, "connected", return_value=True), \
                  mock.patch.object(soc, "head", return_value={"ContentLength": 10}), mock.patch.object(soc.youtube, "upload", return_value="vid1"), \
                  mock.patch.object(soc, "move_to") as mv:
-                r = soc.advance(r, {"meta": {"igUserId": "1", "pageId": "2"}, "googleClientId": "c"}, {})
+                r = soc.advance(r, {"meta": {"igUserId": "1", "pageId": "2"}, "googleClientId": "c"}, {"youtubeNoMusic": False})
         self.assertEqual((r["status"], r["steps"]["yt"]["videoId"], r["publishedAt"]), ("published", "vid1", "2026-12-13T18:45:00+05:30"))
         mv.assert_not_called()
 
@@ -509,3 +509,46 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual((out["a"]["slotAt"][:10], out["b"]["slotAt"][:10]), ("2026-12-14", "2026-12-15"))
         out2 = soc.plan_autopilot(q, s, {}, now, [])
         self.assertEqual(out2["a"]["slotAt"][:10], "2026-12-13")   # without the posted reel it would have taken tonight
+
+
+class StoryAndYouTubeMusicTests(unittest.TestCase):
+    def test_long_reel_story_uses_30s_clip(self):
+        from app import social
+        r = {"videoKey": "4-approved/a.mp4", "durationSec": 89.5,
+             "googleClip": {"state": "ready", "videoKey": "7-google/a-google.mp4"}}
+        self.assertEqual(social.story_key(r), "7-google/a-google.mp4")
+        r["googleClip"]["state"] = "processing"
+        self.assertIsNone(social.story_key(r))
+        self.assertEqual(social.story_key({"videoKey": "k", "durationSec": 45}), "k")
+        self.assertEqual(social.story_key({"videoKey": "k"}), "k")
+
+    def test_youtube_music_choice(self):
+        from app import social
+        self.assertTrue(social.yt_no_music({}, {}))                      # default: remove music
+        self.assertFalse(social.yt_no_music({}, {"youtubeNoMusic": False}))
+        self.assertFalse(social.yt_no_music({"ytNoMusic": False}, {"youtubeNoMusic": True}))
+        self.assertTrue(social.yt_no_music({"ytNoMusic": False, "steps": {"yt": {"forceNoMusic": True}}}, {}))
+
+    def test_blocked_short_is_reuploaded_without_music(self):
+        from app import social
+        r = {"id": "r1", "title": "T", "status": "published", "steps": {"yt": {"state": "done", "videoId": "old1"}}}
+        with mock.patch.object(social.youtube, "video_status", return_value={"blocked": True, "reason": "music"}), \
+                mock.patch.object(social, "save_reel", side_effect=lambda x: x), \
+                mock.patch.object(social, "notify") as n:
+            self.assertEqual(social.check_youtube(r, "cid", {}), "blocked")
+        self.assertEqual(r["status"], "publishing")
+        self.assertTrue(r["addingOnly"])
+        self.assertEqual(r["steps"]["yt"]["state"], "todo")
+        self.assertTrue(r["steps"]["yt"]["forceNoMusic"])
+        self.assertEqual(r["steps"]["yt"]["replaced"], ["old1"])
+        n.assert_called_once()
+
+    def test_blocked_music_free_copy_stops(self):
+        from app import social
+        r = {"id": "r1", "title": "T", "status": "published",
+             "steps": {"yt": {"state": "done", "videoId": "v2", "file": "7-google/x-yt-nomusic.mp4"}}}
+        with mock.patch.object(social.youtube, "video_status", return_value={"blocked": True, "reason": "x"}), \
+                mock.patch.object(social, "save_reel", side_effect=lambda x: x), mock.patch.object(social, "notify"):
+            social.check_youtube(r, "cid", {})
+        self.assertEqual(r["status"], "published")
+        self.assertEqual(r["steps"]["yt"]["state"], "blocked")

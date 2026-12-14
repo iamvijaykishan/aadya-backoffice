@@ -7,6 +7,7 @@ import { isFileTitle, PhonePreview, RejectModal, SocialHead, SocialTabs } from '
 import GoogleCard from './GoogleCard.jsx'
 
 const STEP_LABEL = { ig: 'Instagram reel', story: 'Instagram story', fb: 'Facebook reel', yt: 'YouTube Shorts' }
+const stepState = (k, s) => (k === 'yt' && s.state === 'processing' && s.jobId ? 'removing music…' : s.state === 'blocked' ? 'blocked' : s.state)
 
 export default function Compose() {
   const { id } = useParams()
@@ -116,6 +117,8 @@ export default function Compose() {
             <label className="field">Thumbnail at (seconds into the reel)<input disabled={!editable} type="number" min={0} step={0.5}
               value={r.coverOffsetMs == null || r.coverOffsetMs === '' ? '' : Number(r.coverOffsetMs) / 1000} placeholder="2 (default)"
               onChange={(e) => set('coverOffsetMs', e.target.value === '' ? '' : Math.round(Number(e.target.value) * 1000))} /></label>
+            {p.youtube && <label className="check"><input type="checkbox" disabled={!editable} checked={r.ytNoMusic !== false} onChange={(e) => set('ytNoMusic', e.target.checked)} />Post to YouTube without the music (film songs get Shorts blocked). Untick only for royalty-free music.</label>}
+            {p.story && Number(r.durationSec) > 60 && <div className="small muted">Stories can be at most 60 seconds, so the Story uses this reel's 30-second Google clip.</div>}
             {p.youtube && <label className="field">YouTube title<input disabled={!editable} maxLength={100} value={r.ytTitle || ''} placeholder={(r.title || '') + ' · AADYA #Shorts'} onChange={(e) => set('ytTitle', e.target.value)} /></label>}
           </section>
 
@@ -145,8 +148,15 @@ export default function Compose() {
             <section className="card">
               <h2>Posting</h2>
               {Object.entries(r.steps).map(([k, s]) => (
-                <div key={k} className="row between small"><span>{STEP_LABEL[k]}</span>
-                  <span className={'badge ' + (s.state === 'done' ? 'teal' : s.state === 'failed' ? 'danger' : '')} title={s.error}>{s.state}</span></div>
+                <div key={k} className="stack" style={{ gap: 2 }}>
+                  <div className="row between small"><span>{STEP_LABEL[k]}</span>
+                    <span className={'badge ' + (s.state === 'done' ? 'teal' : ['failed', 'blocked'].includes(s.state) ? 'danger' : '')} title={s.error}>{stepState(k, s)}</span></div>
+                  {s.error && s.state !== 'done' && <span className="small muted">{s.error}</span>}
+                  {k === 'yt' && s.state === 'done' && s.file && <span className="small muted">Uploaded without music{s.checkedAt ? ' · checked, playing fine' : ''}</span>}
+                  {k === 'yt' && s.state === 'done' && !s.file && s.checkedAt && <span className="small muted">Checked, playing fine</span>}
+                  {k === 'yt' && s.replaced?.length > 0 && <span className="small muted">Replaced a blocked Short ({s.replaced.join(', ')}). Delete it in YouTube Studio.</span>}
+                  {k === 'story' && s.file && s.file.includes('-google') && <span className="small muted">Posted the 30-second clip (reel is over 60 seconds)</span>}
+                </div>
               ))}
               {r.lastError && <div className="note danger small">{r.lastError}</div>}
               {r.permalink && <a href={r.permalink} target="_blank" rel="noreferrer">View on Instagram ↗</a>}

@@ -451,7 +451,7 @@ def _confirm(rid):
 def reel_patch(ev, rid, **_):
     r = social.get_reel(rid)
     allowed = {"title", "code", "link", "price", "notes", "caption", "firstComment", "hashtagGroup", "platforms", "sizes", "shades", "storeOnly",
-               "collaborators", "locationId", "coverOffsetMs", "ytTitle", "googleOn", "googleStart", "durationSec"}
+               "collaborators", "locationId", "coverOffsetMs", "ytTitle", "googleOn", "googleStart", "durationSec", "ytNoMusic"}
     for k, v in body_of(ev).items():
         if k in allowed:
             r[k] = v

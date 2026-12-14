@@ -71,7 +71,8 @@ export default function SocialSettings() {
             {!c.google.clientSecret && <div className="small">Add <code>client_secret</code> to {secretLink(c.secrets.google)}</div>}
             <button disabled={busy || !c.youtube.configured} onClick={connectYt}>{c.youtube.connected ? 'Reconnect YouTube' : 'Connect YouTube'}</button>
             <label className="field">Visibility<select value={social.youtubePrivacy} onChange={(e) => setSocial({ ...social, youtubePrivacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></label>
-            <div className="note warn small">YouTube keeps uploads private until the Google project passes YouTube's audit. Apply from Google Cloud once uploads work.</div>
+            <label className="check"><input type="checkbox" checked={social.youtubeNoMusic !== false} onChange={(e) => setSocial({ ...social, youtubeNoMusic: e.target.checked })} />Remove the music from Shorts by default (film songs get them blocked). Each reel can override this.</label>
+            <div className="small muted">About an hour after each upload the app checks the Short is playing. If YouTube blocked it, the app re-uploads it without music and sends a WhatsApp alert.</div>
           </section>
           <section className="card">
             <div className="row between"><h3>Google Business Profile</h3><Status ok={c.google.business}>{c.google.business ? 'Connected' : 'Not connected'}</Status></div>

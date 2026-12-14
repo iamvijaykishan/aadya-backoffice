@@ -328,8 +328,14 @@ def advance(r, app_cfg, social):
         if "story" in steps and ig["state"] == "done":
             st = steps["story"]
             if st["state"] == "todo":
-                st["container"] = meta.create_story_container(ig_id, download_url(key, 7200))
-                st["state"] = "processing"
+                skey = story_key(r)
+                if skey:
+                    st["container"] = meta.create_story_container(ig_id, download_url(skey, 7200))
+                    st["state"] = "processing"
+                    st["file"] = skey
+                else:
+                    st["state"] = "skipped"
+                    st["error"] = "Reel is longer than 60 seconds and its 30-second clip isn't ready"
             if st["state"] == "processing":
                 code, detail = meta.container_status(st["container"])
                 if code == "FINISHED":
@@ -349,15 +355,27 @@ def advance(r, app_cfg, social):
             if not (youtube.configured(client_id) and youtube.connected()):
                 steps["yt"]["state"], steps["yt"]["error"] = "skipped", "YouTube not connected"
             else:
+                yt = steps["yt"]
                 try:
-                    size = head(key)["ContentLength"]
-                    from . import captions
-                    title = captions.youtube_title(r)
-                    steps["yt"]["videoId"] = youtube.upload(client_id, s3(), BUCKET, key, size, title,
-                                                            caption_text(r), social.get("youtubePrivacy", "public"))
-                    steps["yt"]["state"] = "done"
+                    if yt_no_music(r, social) and not yt.get("file"):
+                        from . import clips
+                        yt.update(clips.start_no_music(r))     # waits for the music-free copy, then uploads
+                    else:
+                        upload_youtube(r, yt, client_id, social)
                 except ApiError as e:
-                    steps["yt"]["state"], steps["yt"]["error"] = "failed", e.message
+                    yt["state"], yt["error"] = "failed", e.message
+        if "yt" in steps and steps["yt"]["state"] == "processing" and steps["yt"].get("jobId"):
+            from . import clips
+            yt = steps["yt"]
+            job = clips.poll({"state": "processing", "jobId": yt["jobId"]})
+            if job.get("state") == "ready":
+                yt.pop("jobId", None)
+                try:
+                    upload_youtube(r, yt, app_cfg.get("googleClientId"), social)
+                except ApiError as e:
+                    yt["state"], yt["error"] = "failed", e.message
+            elif job.get("state") == "error":
+                yt["state"], yt["error"] = "failed", "Couldn't make the music-free copy: " + job.get("error", "")
         pending = [k for k, v in steps.items() if v["state"] in ("todo", "processing")]
         if not pending and r.pop("addingOnly", None):
             r["status"] = "published"      # extra platform added to an already-posted reel: keep its date and file
@@ -381,6 +399,61 @@ def advance(r, app_cfg, social):
             r["status"] = "failed"
         save_reel(r)
         return r
+
+
+def story_key(r):
+    """Stories can be at most 60 seconds: longer reels use their 30-second Google clip."""
+    dur = float(r.get("durationSec") or 0)
+    if dur and dur > 60:
+        gc = r.get("googleClip") or {}
+        return gc.get("videoKey") if gc.get("state") == "ready" else None
+    return r["videoKey"]
+
+
+def yt_no_music(r, social):
+    """Post to YouTube without the music? Per reel, else the Settings default (film songs get Shorts blocked)."""
+    if (r.get("steps") or {}).get("yt", {}).get("forceNoMusic"):
+        return True
+    if r.get("ytNoMusic") is not None:
+        return bool(r["ytNoMusic"])
+    return bool(social.get("youtubeNoMusic", True))
+
+
+def upload_youtube(r, yt, client_id, social):
+    from . import captions
+    fkey = yt.get("file") or r["videoKey"]
+    size = head(fkey)["ContentLength"]
+    yt["videoId"] = youtube.upload(client_id, s3(), BUCKET, fkey, size, captions.youtube_title(r),
+                                   caption_text(r), social.get("youtubePrivacy", "public"))
+    yt["state"] = "done"
+    yt["uploadedAt"] = iso(now_ist())
+    yt.pop("error", None)
+
+
+def check_youtube(r, client_id, app_cfg):
+    """About an hour after upload, check YouTube didn't block the Short. If it did, re-upload without music."""
+    yt = (r.get("steps") or {}).get("yt") or {}
+    st = youtube.video_status(client_id, yt["videoId"])
+    yt["checkedAt"] = iso(now_ist())
+    if not st["blocked"]:
+        save_reel(r)
+        return "ok"
+    old = yt["videoId"]
+    r["steps"]["yt"] = {"state": "todo", "forceNoMusic": True, "replaced": (yt.get("replaced") or []) + [old],
+                        "blockedReason": st["reason"]}
+    already_silent = bool(yt.get("file"))
+    if already_silent:      # even the music-free copy was blocked: stop and tell the owner
+        r["steps"]["yt"] = dict(yt, state="blocked", error=st["reason"])
+        save_reel(r)
+    else:
+        r["status"], r["addingOnly"], r["attempts"] = "publishing", True, 0
+        save_reel(r)
+    try:
+        notify(app_cfg, "alert", {"message": f"YouTube blocked \"{r.get('title')}\": {st['reason']}. "
+                                            + ("Please check it in YouTube Studio." if already_silent else "Re-uploading it without the music.")})
+    except Exception:
+        pass
+    return "blocked"
 
 
 def add_youtube(r):
