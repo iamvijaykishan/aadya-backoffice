@@ -605,6 +605,9 @@ def robots_blocks(txt):
     return blocked
 
 
+FREE_SIZE_WORDS = ("saree", "sari", "unstitched", "material", "dupatta", "fabric", "running")
+
+
 def audit_products(products):
     thin, no_alt, no_type, no_size, no_fabric = [], [], [], [], []
     for p in products:
@@ -618,7 +621,9 @@ def audit_products(products):
         if not (p.get("product_type") or "").strip():
             no_type.append(name)
         opts = [o.get("name", "").lower() for o in p.get("options") or []]
-        if not any("size" in o for o in opts):
+        kind = (name + " " + (p.get("product_type") or "")).lower()
+        free_size = any(w in kind for w in FREE_SIZE_WORDS)   # sarees, unstitched material, dupattas
+        if not free_size and not any("size" in o for o in opts):
             no_size.append(name)
         text = (body + " " + " ".join(p.get("tags") or []) + " " + name).lower()
         if not any(f in text for f in FABRICS):
@@ -695,9 +700,11 @@ def run_audit(cfg=None):
     else:
         not_checked.append("Image alt text: the public site doesn't show alt text. Connect Shopify (aadya/shopify) to check it.")
     if pa["noSize"]:
-        add("size", "Products", "low", f"{len(pa['noSize'])} products have no Size option",
-            "Size is a key fact for blouses; without it AI tools can't answer fit questions.",
+        add("size", "Products", "low", f"{len(pa['noSize'])} sized products (blouses, kurtis, co-ords) have no Size option",
+            "Size is a key fact for blouses; without it AI tools can't answer fit questions. Sarees and unstitched material are skipped as free size.",
             pa["noSize"], len(pa["noSize"]))
+    else:
+        passed.append("Size option: every blouse, kurti and co-ord has one (sarees and unstitched material skipped as free size)")
     if pa["noType"]:
         add("type", "Products", "low", f"{len(pa['noType'])} products have no product type",
             "Product type helps Google and AI tools group the catalogue.", pa["noType"], len(pa["noType"]))

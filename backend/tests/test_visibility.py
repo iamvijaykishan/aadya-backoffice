@@ -313,3 +313,13 @@ class AltTextFactsTests(unittest.TestCase):
             out = visibility.run_audit(cfg)
         self.assertNotIn("alt", [f["id"] for f in out["findings"]])
         self.assertTrue(any("alt text" in n for n in out["notChecked"]))
+
+
+class SizeCheckTests(unittest.TestCase):
+    def test_sarees_are_free_size(self):
+        r = visibility.audit_products([
+            {"title": "Peach Mul Cotton Saree", "product_type": "Sarees", "options": [{"name": "Title"}]},
+            {"title": "Kurti material", "product_type": "Unstitched", "options": []},
+            {"title": "Red Silk Blouse", "product_type": "Blouses", "options": [{"name": "Color"}]},
+        ])
+        self.assertEqual(r["noSize"], ["Red Silk Blouse"])
