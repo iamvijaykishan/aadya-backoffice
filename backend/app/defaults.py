@@ -172,7 +172,7 @@ VISIBILITY = {
                   "Shipping: free on all orders to Kerala, Tamil Nadu, Puducherry and Karnataka. Rest of India (including Andhra Pradesh "
                   "and Telangana): free above Rs 1,800, flat Rs 120 at Rs 1,800 and below. Shipping charges are non-refundable.\n"
                   "Delivery after dispatch: Ernakulam (Kochi), Kottayam, Alappuzha within 2 days; rest of Kerala within 3 days; "
-                  "Tamil Nadu and Karnataka within 4 days; Andhra Pradesh and Telangana within 5 days; rest of India within 7 days.\n"
+                  "Tamil Nadu, Puducherry and Karnataka within 4 days; Andhra Pradesh and Telangana within 5 days; rest of India within 7 days.\n"
                   "International: delivers regularly to Australia, the UK and the UAE, and other countries. 12-18 business days from dispatch. "
                   "Orders on WhatsApp or Instagram DM (not the website checkout); actual courier charge confirmed on WhatsApp before payment; "
                   "customs duties paid by the customer. No international exchange is promised - customers confirm their size on WhatsApp before ordering.\n"
