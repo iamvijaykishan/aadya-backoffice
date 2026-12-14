@@ -639,11 +639,13 @@ def run_audit(cfg=None):
     site = (cfg["profile"].get("website") or "").rstrip("/")
     if not site:
         raise ApiError(400, "Add the website in Setup first")
-    findings = []
+    findings, passed, not_checked = [], [], []
+    feed_src = f"public product feed on {site.replace('https://', '')}"
 
-    def add(fid, area, severity, title, detail, examples=None, count=None, fix=None):
+    def add(fid, area, severity, title, detail, examples=None, count=None, fix=None, source=None):
         findings.append({"id": fid, "area": area, "severity": severity, "title": title, "detail": detail,
-                         "examples": (examples or [])[:8], "count": count, "fix": fix or ""})
+                         "examples": (examples or [])[:8], "count": count, "fix": fix or "",
+                         "source": source or ("" if area != "Products" else feed_src)})
 
     st, robots = _get(site + "/robots.txt")
     blocked = robots_blocks(robots) if st == 200 else []
@@ -672,10 +674,26 @@ def run_audit(cfg=None):
         add("fabric", "Products", "medium", f"{len(pa['noFabric'])} products don't say the fabric",
             "Shoppers ask by fabric (\"cotton readymade blouse\"); these products can't match.",
             pa["noFabric"], len(pa["noFabric"]), "Add the fabric to the description or tags.")
-    if False and pa["noAlt"]:   # the public products.json doesn't carry Shopify's image alt text, so this check gave false alarms
-        add("alt", "Products", "medium", f"{len(pa['noAlt'])} products have images without alt text",
-            "Alt text tells search and AI tools what the photo shows.", pa["noAlt"], len(pa["noAlt"]),
-            "Add a short alt text to each image, e.g. 'Maroon cotton StretchFit blouse, front'.")
+    # Alt text is not in the public product feed, so it is only checked from Shopify's own data.
+    if _shopify_ok():
+        from . import shopify
+        try:
+            alt = shopify.missing_alt_text()
+            if alt["missing"]:
+                inst = [m for m in alt["missing"] if m["stock"] > 0]
+                add("alt", "Products", "medium",
+                    f"{len(alt['missing'])} of {alt['checked']} active products have at least one image without alt text "
+                    f"({len(inst)} of them in stock)",
+                    "Alt text tells search and AI tools what the photo shows.",
+                    [f"{m['title']} ({m['noAlt']} of {m['images']} images)" for m in inst or alt["missing"]],
+                    len(alt["missing"]), "Add a short alt text to each image, e.g. 'Maroon cotton StretchFit blouse, front'.",
+                    source=f"Shopify admin, {alt['checked']} active products")
+            else:
+                passed.append(f"Image alt text: all {alt['checked']} active products have it (Shopify admin)")
+        except Exception as e:  # noqa: BLE001
+            not_checked.append(f"Image alt text: Shopify didn't answer ({str(e)[:80]})")
+    else:
+        not_checked.append("Image alt text: the public site doesn't show alt text. Connect Shopify (aadya/shopify) to check it.")
     if pa["noSize"]:
         add("size", "Products", "low", f"{len(pa['noSize'])} products have no Size option",
             "Size is a key fact for blouses; without it AI tools can't answer fit questions.",
@@ -716,7 +734,8 @@ def run_audit(cfg=None):
         add("llms", "AI-readability", "low", "No llms.txt file",
             "A short llms.txt summarising the store helps some AI tools. Optional.")
     out = {"at": iso(now_ist()), "site": site, "products": len(products), "pages": len(page_urls),
-           "findings": findings, "blockedBots": blocked, "schema": sorted(types)}
+           "findings": findings, "passed": passed, "notChecked": not_checked, "blockedBots": blocked,
+           "productsNote": "Products shown = active and on the Online Store (the public feed hides drafts and archived items; it includes out-of-stock items).", "schema": sorted(types)}
     db.put("CONFIG", "visaudit", out)
     return out
 

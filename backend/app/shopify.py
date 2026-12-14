@@ -72,3 +72,25 @@ def set_alts(items):
 
 def gid(kind, num):
     return f"gid://shopify/{kind}/{num}"
+
+
+def missing_alt_text(max_pages=20):
+    """Facts from Shopify itself: active products whose images lack alt text.
+    Returns {"checked": n, "missing": [{"title", "stock", "images", "noAlt"}]}."""
+    q = """query($after: String) { products(first: 100, after: $after, query: "status:active") {
+      nodes { title totalInventory media(first: 30) { nodes { ... on MediaImage { alt } } } }
+      pageInfo { hasNextPage endCursor } } }"""
+    after, checked, missing = None, 0, []
+    for _ in range(max_pages):
+        d = gql(q, {"after": after})["products"]
+        for n in d["nodes"]:
+            checked += 1
+            alts = [m.get("alt") for m in n["media"]["nodes"] if m and "alt" in m]
+            bad = [a for a in alts if not (a or "").strip()]
+            if bad:
+                missing.append({"title": n["title"], "stock": n.get("totalInventory") or 0,
+                                "images": len(alts), "noAlt": len(bad)})
+        if not d["pageInfo"]["hasNextPage"]:
+            break
+        after = d["pageInfo"]["endCursor"]
+    return {"checked": checked, "missing": missing}

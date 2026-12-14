@@ -388,6 +388,7 @@ export function VisAudit() {
       {!ov.data ? <Loading error={ov.error} /> : !audit ? <div className="empty">No audit yet. Click <strong>Run store audit</strong>. It reads goaadya.com's public pages and takes about 20 seconds.</div> : (
         <>
           <div className="small muted">Checked {fmtTime(audit.at)} · {audit.products} products · {audit.pages} pages · markup found: {audit.schema.join(', ') || 'none'}</div>
+          {audit.productsNote && <div className="small muted">{audit.productsNote}</div>}
           {!audit.findings.length && <div className="note teal">No gaps found.</div>}
           {Object.entries(areas).map(([area, list]) => (
             <section className="card" key={area}>
@@ -398,10 +399,21 @@ export function VisAudit() {
                   <span className="small muted">{f.detail}</span>
                   {f.fix && <span className="small"><strong>Fix:</strong> {f.fix}</span>}
                   {f.examples?.length > 0 && <span className="small muted">For example: {f.examples.join(' · ')}</span>}
+                  {f.source && <span className="small muted">Source: {f.source}</span>}
                 </div>
               ))}
             </section>
           ))}
+          {audit.passed?.length > 0 && (
+            <section className="card"><h2>Checked and fine</h2>
+              {audit.passed.map((t) => <div key={t} className="small">✓ {t}</div>)}
+            </section>
+          )}
+          {audit.notChecked?.length > 0 && (
+            <section className="card"><h2>Not checked</h2>
+              {audit.notChecked.map((t) => <div key={t} className="small muted">• {t}</div>)}
+            </section>
+          )}
           <div className="note small">Business Profile health, reviews, Search Console and Merchant Center checks switch on once Google approves the Business Profile API access.</div>
         </>
       )}

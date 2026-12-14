@@ -1,4 +1,5 @@
 import copy
+import json
 import datetime as dt
 import os
 import sys
@@ -285,3 +286,30 @@ class LocalScriptTests(unittest.TestCase):
         self.assertIsNone(drafts.clean_local("<h1>배송</h1>" + good, "Tamil"))
         self.assertIsNone(drafts.clean_local(good.replace("இலவச", "ছাড"), "Tamil"))
         self.assertIsNone(drafts.clean_local("<p>" + "தமிழ் " * 30, "Tamil"))   # cut off
+
+
+class AltTextFactsTests(unittest.TestCase):
+    def test_alt_counts_from_shopify(self):
+        from app import shopify
+        page = {"products": {"nodes": [
+            {"title": "A", "totalInventory": 3, "media": {"nodes": [{"alt": "front"}, {"alt": ""}]}},
+            {"title": "B", "totalInventory": 0, "media": {"nodes": [{"alt": "x"}, {}]}},
+        ], "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+        with mock.patch.object(shopify, "gql", return_value=page):
+            r = shopify.missing_alt_text()
+        self.assertEqual(r["checked"], 2)
+        self.assertEqual(r["missing"], [{"title": "A", "stock": 3, "images": 2, "noAlt": 1}])
+
+    def test_public_feed_never_reports_missing_alt(self):
+        from app import visibility
+        feed = json.dumps({"products": [{"title": "P", "handle": "p", "body_html": "x " * 60,
+                                         "images": [{"src": "a.jpg"}], "options": [{"name": "Size"}],
+                                         "product_type": "Blouse", "tags": ["cotton"]}]})
+        def fake_get(url, timeout=10):
+            return (200, feed) if "products.json" in url else (404, "")
+        cfg = {"profile": {"website": "https://example.com"}}
+        with mock.patch.object(visibility, "_get", fake_get), mock.patch.object(visibility, "_shopify_ok", return_value=False), \
+                mock.patch.object(visibility.db, "put"):
+            out = visibility.run_audit(cfg)
+        self.assertNotIn("alt", [f["id"] for f in out["findings"]])
+        self.assertTrue(any("alt text" in n for n in out["notChecked"]))
