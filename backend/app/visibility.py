@@ -763,8 +763,8 @@ def build_fixes(run=None, audit=None, cfg=None):
                     "id": "content-delivery-page", "type": "content", "delivery": True,
                     "title": f"Not named for delivery outside Kochi ({', '.join(places[:5])}{'…' if len(places) > 5 else ''})",
                     "reason": f"AADYA wasn't named in {len(missed)} answer(s) about other places: " + " | ".join(q[:60] for q in qs[:3]),
-                    "action": "Add one 'We deliver' page: free 2-4 day delivery to Kerala, Tamil Nadu and Karnataka, the rest of India, "
-                              "and Australia, the UK and the UAE (about 15 days, order on WhatsApp). Link it from the menu and collections.",
+                    "action": "Keep the Shipping Policy page (goaadya.com/pages/shipping-policy) naming these places and link it from "
+                              "the Readymade and Stretchable collections. Post reels and Business Profile updates that mention delivery to them.",
                     "evidence": rivals[:5], "impact": min(10, 3 + len(places)), "effort": 3,
                     "product": "Readymade and StretchFit blouses", "place": "delivery", "cities": places,
                     "langs": ["English", "Tamil"], "questions": qs[:8]})

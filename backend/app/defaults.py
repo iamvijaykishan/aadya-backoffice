@@ -168,18 +168,21 @@ VISIBILITY = {
         "phone": "+91 88486 53302",
         "whatsapp": "+91 88916 97205",
         "facts": ("Readymade and StretchFit saree blouses, plus sarees, kurtis and co-ords.\n"
-                  "Dispatched within 24 hours (no dispatch on Sundays). Free delivery to Kerala, Tamil Nadu and Karnataka in 2-4 days. "
-                  "Rest of India (including Andhra Pradesh and Telangana): free shipping above Rs 1,800, flat Rs 120 at Rs 1,800 and below.\n"
-                  "International: delivers regularly to Australia, the UK (including London) and the UAE, and other countries. "
-                  "International delivery takes about 15 days; shipping is charged at the actual courier cost. "
-                  "International orders are taken on WhatsApp or Instagram DM (not the website checkout). "
-                  "International orders: no exchange policy is promised - customers should confirm their size with the team on WhatsApp before ordering.\n"
-                  "Size exchange within 72 hours of delivery (India orders); sale or discounted items are not eligible for size exchange. "
-                  "Damaged or wrong items: refund, replacement or store credit "
-                  "(share photos and unboxing video within 72 hours).\n"
+                  "Online orders are dispatched within 24 hours of confirmation (no dispatch on Sundays or public holidays).\n"
+                  "Shipping: free on all orders to Kerala, Tamil Nadu, Puducherry and Karnataka. Rest of India (including Andhra Pradesh "
+                  "and Telangana): free above Rs 1,800, flat Rs 120 at Rs 1,800 and below. Shipping charges are non-refundable.\n"
+                  "Delivery after dispatch: Ernakulam (Kochi), Kottayam, Alappuzha within 2 days; rest of Kerala within 3 days; "
+                  "Tamil Nadu and Karnataka within 4 days; Andhra Pradesh and Telangana within 5 days; rest of India within 7 days.\n"
+                  "International: delivers regularly to Australia, the UK and the UAE, and other countries. 12-18 business days from dispatch. "
+                  "Orders on WhatsApp or Instagram DM (not the website checkout); actual courier charge confirmed on WhatsApp before payment; "
+                  "customs duties paid by the customer. No international exchange is promised - customers confirm their size on WhatsApp before ordering.\n"
+                  "Size exchange (India online orders): request within 72 hours of delivery; customer pays shipping both ways; "
+                  "sale and final-sale items are not eligible. Damaged, defective or wrong items: report within 72 hours with photos and "
+                  "unboxing video for refund, replacement or store credit.\n"
                   "Not sure of size? Message your bra size on WhatsApp and the team suggests the right size. Video call available to see products live.\n"
                   "Store timings: 9:30 AM - 7:30 PM, Monday to Saturday.\n"
-                  "No stitching or custom tailoring service."),
+                  "No stitching or custom tailoring service.\n"
+                  "Full delivery details: https://goaadya.com/pages/shipping-policy"),
     },
     "competitors": [],
     "engines": {"claude": True, "openai": True, "gemini": True},
