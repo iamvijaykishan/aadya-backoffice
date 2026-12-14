@@ -183,7 +183,8 @@ VISIBILITY = {
     },
     "competitors": [],
     "engines": {"claude": True, "openai": True, "gemini": True},
-    "models": {"claude": "claude-haiku-4-5", "openai": "gpt-5.4-mini", "gemini": "gemini-2.5-flash", "analysis": "claude-haiku-4-5"},
+    "models": {"claude": "claude-haiku-4-5", "openai": "gpt-5.4-mini", "gemini": "gemini-2.5-flash", "analysis": "claude-haiku-4-5",
+               "draft": "claude-sonnet-5-5"},
     "maxSearches": 3,
     "schedule": {"enabled": True, "day": "Sun"},
     # English and Malayalam every week; Hindi and Tamil every second week, to keep cost down.

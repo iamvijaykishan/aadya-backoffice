@@ -275,3 +275,13 @@ class RematchTests(unittest.TestCase):
         item = {"answer": "Try Binks online or The Blouse House in Kochi.", "sources": [], "stores": ["Binks", "The Blouse House"],
                 "named": False, "competitors": []}
         self.assertEqual(visibility.rematch(item, c)["competitors"], ["Binks", "The Blouse House"])
+
+
+class LocalScriptTests(unittest.TestCase):
+    def test_mixed_scripts_rejected(self):
+        from app import drafts
+        good = "<p>" + "தமிழ்நாட்டில் இலவச டெலிவரி " * 5 + "</p>"
+        self.assertEqual(drafts.clean_local(good, "Tamil"), good)
+        self.assertIsNone(drafts.clean_local("<h1>배송</h1>" + good, "Tamil"))
+        self.assertIsNone(drafts.clean_local(good.replace("இலவச", "ছাড"), "Tamil"))
+        self.assertIsNone(drafts.clean_local("<p>" + "தமிழ் " * 30, "Tamil"))   # cut off

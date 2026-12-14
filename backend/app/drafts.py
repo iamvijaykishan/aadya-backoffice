@@ -23,18 +23,31 @@ def _ai(prompt, max_tokens=2500, timeout=150):
     if not key:
         raise ApiError(400, "Add an Anthropic API key to draft fixes")
     cfg = config.get("visibility")
-    r = request("POST", "https://api.anthropic.com/v1/messages",
-                json_body={"model": cfg["models"]["analysis"], "max_tokens": max_tokens,
-                           "messages": [{"role": "user", "content": prompt}]},
-                headers={"x-api-key": key, "anthropic-version": "2023-06-01"}, timeout=timeout)
+    # Pages go on the live website, so drafts use the stronger model (better Malayalam and Tamil); fall back if unavailable.
+    models = [m for m in [cfg["models"].get("draft"), cfg["models"]["analysis"]] if m]
+    r, model = None, models[-1]
+    for model in models:
+        try:
+            r = request("POST", "https://api.anthropic.com/v1/messages",
+                        json_body={"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]},
+                        headers={"x-api-key": key, "anthropic-version": "2023-06-01"}, timeout=timeout)
+            break
+        except ApiError as e:
+            if model == models[-1] or e.status not in (400, 404):
+                raise
     u = r.get("usage") or {}
-    visibility.add_spend(visibility.token_cost(cfg["models"]["analysis"], u.get("input_tokens"), u.get("output_tokens")))
+    visibility.add_spend(visibility.token_cost(model, u.get("input_tokens"), u.get("output_tokens")))
     raw = "".join(x.get("text", "") for x in r.get("content", []))
     m = re.search(r"[\[{].*[\]}]", raw, re.S)
+    why = f"(model {model}, stop {r.get('stop_reason')}, {len(raw)} chars)"
+    if not m:
+        print("AI draft without JSON", why, raw[:500])
+        raise ApiError(502, f"The AI's draft came back empty {why}. Try again.")
     try:
-        return json.loads(m.group(0)) if m else {}
+        return json.loads(m.group(0))
     except ValueError:
-        raise ApiError(502, "The AI's draft came back in the wrong shape. Try again.")
+        print("AI draft bad JSON", why, raw[:300], raw[-300:])
+        raise ApiError(502, f"The AI's draft came back in the wrong shape {why}. Try again.")
 
 
 def _facts(cfg):
@@ -47,6 +60,23 @@ def _facts(cfg):
 
 RULES = ("Use ONLY the facts given. Never invent prices, fabrics, sizes, delivery times, awards, reviews or "
          "numbers. Plain, warm, specific language; no hype words like 'best', 'premium quality' or 'world-class'. ")
+
+
+SCRIPTS = {"Malayalam": r"[\u0D00-\u0D7F]", "Tamil": r"[\u0B80-\u0BFF]", "Hindi": r"[\u0900-\u097F]", "Kannada": r"[\u0C80-\u0CFF]"}
+OTHER_SCRIPTS = r"[\u0590-\u05FF\u0600-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"
+
+
+def clean_local(html, lang):
+    """The local-language section must be in that script only. Mixed scripts (seen with Tamil) mean a bad translation."""
+    own = SCRIPTS.get(lang)
+    if not html or not own:
+        return None
+    stray = [c for c in re.findall(OTHER_SCRIPTS, html) if not re.match(own, c)]
+    if stray or len(re.findall(own, html)) < 50:
+        return None
+    if html.count("<p") != html.count("</p>"):
+        return None
+    return html
 
 
 def slug(text):
@@ -159,12 +189,18 @@ def draft_content_page(f, cfg):
         + (f",\"html_local\":\"the same page written naturally in {local} script (not word-for-word), same HTML tags\"" if local else "")
         + "}\n\nFACTS:\n" + _facts(cfg)
     )
-    out = _ai(prompt, 7000)
+    out = _ai(prompt, 14000)
+    if not out.get("html"):
+        raise ApiError(502, "The AI's draft had no page text. Try again.")
+    note_extra = ""
+    if local and out.get("html_local") and not clean_local(out["html_local"], local):
+        out["html_local"] = None
+        note_extra = f" The {local} section was left out: the AI's translation mixed in other scripts. Redraft to try again."
     if local and out.get("html_local"):
         out["html"] = (out.get("html") or "") + f'\n<hr>\n<div lang="{ {"Malayalam": "ml", "Tamil": "ta", "Hindi": "hi", "Kannada": "kn"}.get(local, "") }">\n' + out["html_local"] + "\n</div>"
     title = (out.get("title") or f"{f.get('product')} with delivery to {f['place']}")[:70]
     return {"kind": "page", "title": title, "handle": slug(title), "meta": out.get("meta", "")[:160],
-            "html": out.get("html") or "", "note": "Created as a hidden page. Check it in Shopify, add a few product links or photos, then publish and link it from the menu or the collection."}
+            "html": out.get("html") or "", "note": "Created as a hidden page. Check it in Shopify, add a few product links or photos, then publish and link it from the menu or the collection." + note_extra}
 
 
 def draft_delivery_page(f, cfg):
@@ -180,8 +216,10 @@ def draft_delivery_page(f, cfg):
         "\"html\":\"English page as simple HTML using h2, h3, p, ul, li only\","
         "\"html_local\":\"a shorter version of the 'Across India' section and FAQs in natural Tamil script, same tags\"}"
         "\n\nFACTS:\n" + _facts(cfg))
-    out = _ai(prompt, 7000)
+    out = _ai(prompt, 14000)
     html = out.get("html") or ""
+    if out.get("html_local") and not clean_local(out["html_local"], "Tamil"):
+        out["html_local"] = None
     if out.get("html_local"):
         html += '\n<hr>\n<div lang="ta">\n' + out["html_local"] + "\n</div>"
     title = (out.get("title") or "We deliver across India and abroad")[:70]
