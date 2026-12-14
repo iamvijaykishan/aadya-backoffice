@@ -672,7 +672,7 @@ def run_audit(cfg=None):
         add("fabric", "Products", "medium", f"{len(pa['noFabric'])} products don't say the fabric",
             "Shoppers ask by fabric (\"cotton readymade blouse\"); these products can't match.",
             pa["noFabric"], len(pa["noFabric"]), "Add the fabric to the description or tags.")
-    if pa["noAlt"]:
+    if False and pa["noAlt"]:   # the public products.json doesn't carry Shopify's image alt text, so this check gave false alarms
         add("alt", "Products", "medium", f"{len(pa['noAlt'])} products have images without alt text",
             "Alt text tells search and AI tools what the photo shows.", pa["noAlt"], len(pa["noAlt"]),
             "Add a short alt text to each image, e.g. 'Maroon cotton StretchFit blouse, front'.")
