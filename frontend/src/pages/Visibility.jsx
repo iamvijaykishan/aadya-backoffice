@@ -451,6 +451,11 @@ export function VisSetup() {
           <label className="field">Other names AI might use (comma separated)<input value={csv(p.aliases)} onChange={(e) => setP('aliases', uncsv(e.target.value))} /></label>
           <label className="field">Website<input value={p.website} onChange={(e) => setP('website', e.target.value)} /></label>
           <label className="field">About (one or two lines, used to tell AADYA apart from other shops)<textarea rows={3} value={p.about} onChange={(e) => setP('about', e.target.value)} /></label>
+          <label className="field">Store facts the AI may use (delivery, exchanges, sizes, timings). Drafted pages state only these.<textarea rows={9} value={p.facts || ''} onChange={(e) => setP('facts', e.target.value)} /></label>
+          <div className="row">
+            <label className="field" style={{ flex: 1 }}>Phone<input value={p.phone || ''} onChange={(e) => setP('phone', e.target.value)} /></label>
+            <label className="field" style={{ flex: 1 }}>WhatsApp<input value={p.whatsapp || ''} onChange={(e) => setP('whatsapp', e.target.value)} /></label>
+          </div>
           <label className="field">Cities to check (comma separated)<input value={csv(p.cities)} onChange={(e) => setP('cities', uncsv(e.target.value))} /></label>
           <label className="field">Products (comma separated)<input value={csv(p.products)} onChange={(e) => setP('products', uncsv(e.target.value))} /></label>
         </section>

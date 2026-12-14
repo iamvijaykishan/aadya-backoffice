@@ -95,6 +95,14 @@ class VisibilityTests(unittest.TestCase):
         self.assertTrue({"Thiruvananthapuram", "Kasaragod", "Coimbatore", "Madurai", "Kerala", "Tamil Nadu"} <= cities)
         self.assertEqual(len(visibility.questions_for_run(c, weeks[1], force_all=True)) - len(runs[1]) >= 0, True)
 
+    def test_international_questions_search_from_that_country(self):
+        c = cfg()
+        self.assertEqual(visibility._location(c, "UAE"), {"country": "AE", "timezone": "Asia/Dubai"})
+        self.assertEqual(visibility._location(c, "Kochi")["country"], "IN")
+        intl = [q for q in c["questions"] if q["city"] in ("Australia", "United Kingdom", "UAE")]
+        self.assertEqual(len(intl), 5)
+        self.assertTrue(all(q.get("rotate") is None for q in intl))   # weekly
+
     def test_state_wide_questions_set_only_the_region(self):
         c = cfg()
         self.assertNotIn("city", visibility._location(c, "Kerala"))
@@ -140,7 +148,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(summ["competitors"][0]["name"], "Kalyan Silks")
         self.assertAlmostEqual(final["costUsd"], 0.042, places=3)
         ids = [f["id"] for f in fixes]
-        self.assertIn("content-readymade-blouses-chennai", ids)
+        self.assertIn("content-delivery-page", ids)   # places outside Kochi share one delivery page
         self.assertNotIn("content-readymade-blouses-kochi", ids)
         # Justdial was cited with AADYA in the Kochi answer, so no listing fix.
         self.assertFalse(any(i.startswith("source-justdial") for i in ids))

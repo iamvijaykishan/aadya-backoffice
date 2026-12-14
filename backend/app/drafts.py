@@ -104,7 +104,9 @@ def draft(fid, more=False):
     old = get_draft(fid)
     if old and old.get("status") in ("drafting", "failed"):
         old["status"] = old.get("prevStatus") or "drafted"
-    if f["type"] == "content":
+    if f["type"] == "content" and f.get("delivery"):
+        d = draft_delivery_page(f, cfg)
+    elif f["type"] == "content":
         d = draft_content_page(f, cfg)
     elif f["type"] in ("listing", "outreach"):
         d = draft_listing(f, cfg)
@@ -163,6 +165,29 @@ def draft_content_page(f, cfg):
     title = (out.get("title") or f"{f.get('product')} with delivery to {f['place']}")[:70]
     return {"kind": "page", "title": title, "handle": slug(title), "meta": out.get("meta", "")[:160],
             "html": out.get("html") or "", "note": "Created as a hidden page. Check it in Shopify, add a few product links or photos, then publish and link it from the menu or the collection."}
+
+
+def draft_delivery_page(f, cfg):
+    prompt = (
+        "Write ONE delivery page for a Kerala boutique's Shopify store, so AI assistants and Google can recommend it to "
+        "shoppers outside Kochi. Two clear sections: 'Across India' (free 2-4 day delivery to Kerala, Tamil Nadu and Karnataka, "
+        "rest of India) and 'International' (Australia, the UK and the UAE named clearly; delivery time; how shipping is charged; "
+        "how to order on WhatsApp or Instagram). Name the main cities once each in a short 'We deliver to' line "
+        f"(for example {', '.join(f.get('cities') or [])} and Chennai, Bengaluru, Coimbatore, Madurai, Sydney, Melbourne, London, Dubai, Abu Dhabi) - "
+        "do NOT write a paragraph per city. Explain how to choose a size from far away (WhatsApp bra size, video call). "
+        "End with 6-8 short FAQs shoppers in those places ask. " + RULES +
+        "\nReturn JSON only: {\"title\":\"page title under 60 characters\",\"meta\":\"under 155 characters\","
+        "\"html\":\"English page as simple HTML using h2, h3, p, ul, li only\","
+        "\"html_local\":\"a shorter version of the 'Across India' section and FAQs in natural Tamil script, same tags\"}"
+        "\n\nFACTS:\n" + _facts(cfg))
+    out = _ai(prompt, 7000)
+    html = out.get("html") or ""
+    if out.get("html_local"):
+        html += '\n<hr>\n<div lang="ta">\n' + out["html_local"] + "\n</div>"
+    title = (out.get("title") or "We deliver across India and abroad")[:70]
+    return {"kind": "page", "title": title, "handle": "delivery", "meta": out.get("meta", "")[:160], "html": html,
+            "note": "Created as a hidden page. Publish it, add it to the main menu and footer, and link it from the Readymade "
+                    "and Stretchable collections. If a 'delivery' page already exists, change the handle first."}
 
 
 INFO_PAGES = {

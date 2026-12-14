@@ -98,7 +98,13 @@ def region_of(cfg, city):
     return (cfg.get("cityRegions") or {}).get(city or "", "")
 
 
+TIMEZONES = {"AU": "Australia/Sydney", "GB": "Europe/London", "AE": "Asia/Dubai", "IN": "Asia/Kolkata"}
+
+
 def _location(cfg, city):
+    country = (cfg.get("cityCountries") or {}).get(city or "", "IN")
+    if country != "IN":   # abroad: set only the country
+        return {"country": country, "timezone": TIMEZONES.get(country, "UTC")}
     region = region_of(cfg, city) or "Kerala"
     loc = {"region": region, "country": "IN", "timezone": "Asia/Kolkata"}
     if city and city != region:  # state-wide questions set only the state
@@ -139,7 +145,8 @@ def ask_openai(q, cfg, key):
     r = request("POST", "https://api.openai.com/v1/responses",
                 json_body={"model": model, "input": q["text"],
                            "tools": [{"type": "web_search",
-                                      "user_location": {"type": "approximate", "country": "IN", "region": loc["region"],
+                                      "user_location": {"type": "approximate", "country": loc["country"],
+                                                        **({"region": loc["region"]} if loc.get("region") else {}),
                                                         **({"city": loc["city"]} if loc.get("city") else {})}}]},
                 headers={"Authorization": "Bearer " + key}, timeout=120)
     text, sources, searches = [], [], 0
@@ -737,13 +744,31 @@ def build_fixes(run=None, audit=None, cfg=None):
     if run and run.get("status") == "done":
         items = [a for a in answers(run["id"]) if not a.get("error")]
         # 1. Questions where no engine named AADYA, grouped by product and city.
+        # Store cities keep a page per product; every other place is one delivery page.
         groups = {}
-        focus = set(cfg["profile"].get("focusCities") or [])
+        stores = set(cfg["profile"].get("storeCities") or ["Kochi"])
         for a in items:
             city = a.get("city") or ""
-            place = city if city in focus else (region_of(cfg, city) or city)
-            groups.setdefault((a.get("product") or "", place), []).append(a)
+            key = (a.get("product") or "", city) if city in stores else ("", "@delivery")
+            groups.setdefault(key, []).append(a)
         for (product, city), arr in groups.items():
+            if city == "@delivery":
+                missed = [a for a in arr if not a.get("named")]
+                if not missed:
+                    continue
+                places = sorted({a.get("city") for a in missed if a.get("city")})
+                qs = sorted({a["question"] for a in missed})
+                rivals = sorted({c for a in missed for c in (a.get("competitors") or [])})
+                fixes.append({
+                    "id": "content-delivery-page", "type": "content", "delivery": True,
+                    "title": f"Not named for delivery outside Kochi ({', '.join(places[:5])}{'…' if len(places) > 5 else ''})",
+                    "reason": f"AADYA wasn't named in {len(missed)} answer(s) about other places: " + " | ".join(q[:60] for q in qs[:3]),
+                    "action": "Add one 'We deliver' page: free 2-4 day delivery to Kerala, Tamil Nadu and Karnataka, the rest of India, "
+                              "and Australia, the UK and the UAE (about 15 days, order on WhatsApp). Link it from the menu and collections.",
+                    "evidence": rivals[:5], "impact": min(10, 3 + len(places)), "effort": 3,
+                    "product": "Readymade and StretchFit blouses", "place": "delivery", "cities": places,
+                    "langs": ["English", "Tamil"], "questions": qs[:8]})
+                continue
             if any(a.get("named") for a in arr):
                 continue
             qs = sorted({a["question"] for a in arr})

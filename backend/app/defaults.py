@@ -157,16 +157,25 @@ VISIBILITY = {
                    "Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha", "Kottayam", "Idukki", "Thrissur",
                    "Palakkad", "Malappuram", "Kozhikode", "Wayanad", "Kannur", "Kasaragod",
                    "Coimbatore", "Madurai", "Tiruchirappalli", "Salem", "Tirunelveli", "Erode", "Vellore",
-                   "Thoothukudi", "Tiruppur", "Nagercoil", "Thanjavur", "Hosur"],
+                   "Thoothukudi", "Tiruppur", "Nagercoil", "Thanjavur", "Hosur",
+                   "Australia", "United Kingdom", "UAE"],
         # Cities that get their own fixes; others are grouped by state.
         "focusCities": ["Kochi", "Chennai", "Bengaluru"],
+        # Where the stores are: these keep their own page fixes. Every other place is covered by one delivery page.
+        "storeCities": ["Kochi"],
         "about": "Women's ethnic wear boutique in Kochi, known for readymade and StretchFit blouses. Ships across India and abroad.",
         # Facts every drafted page, listing or reply may use. Nothing outside these is stated as fact.
         "phone": "+91 88486 53302",
         "whatsapp": "+91 88916 97205",
         "facts": ("Readymade and StretchFit saree blouses, plus sarees, kurtis and co-ords.\n"
-                  "Dispatched within 24 hours. Delivery in 2-4 days to Kerala, Tamil Nadu and Karnataka. Ships across India and abroad.\n"
-                  "Size exchange within 72 hours of delivery. Damaged or wrong items: refund, replacement or store credit "
+                  "Dispatched within 24 hours (no dispatch on Sundays). Free delivery to Kerala, Tamil Nadu and Karnataka in 2-4 days. "
+                  "Rest of India (including Andhra Pradesh and Telangana): free shipping above Rs 1,800, flat Rs 120 at Rs 1,800 and below.\n"
+                  "International: delivers regularly to Australia, the UK (including London) and the UAE, and other countries. "
+                  "International delivery takes about 15 days; shipping is charged at the actual courier cost. "
+                  "International orders are taken on WhatsApp or Instagram DM (not the website checkout). "
+                  "International orders: no exchange policy is promised - customers should confirm their size with the team on WhatsApp before ordering.\n"
+                  "Size exchange within 72 hours of delivery (India orders); sale or discounted items are not eligible for size exchange. "
+                  "Damaged or wrong items: refund, replacement or store credit "
                   "(share photos and unboxing video within 72 hours).\n"
                   "Not sure of size? Message your bra size on WhatsApp and the team suggests the right size. Video call available to see products live.\n"
                   "Store timings: 9:30 AM - 7:30 PM, Monday to Saturday.\n"
@@ -183,7 +192,10 @@ VISIBILITY = {
     "summaryOnWhatsApp": True,
     "cityRegions": {**{c: "Kerala" for c in KERALA_ML}, "Kochi": "Kerala", "Tripunithura": "Kerala", "Kerala": "Kerala",
                     **{c: "Tamil Nadu" for c in TN_TA}, "Chennai": "Tamil Nadu", "Tamil Nadu": "Tamil Nadu",
-                    "Bengaluru": "Karnataka", "Mysuru": "Karnataka"},
+                    "Bengaluru": "Karnataka", "Mysuru": "Karnataka",
+                    "Australia": "International", "United Kingdom": "International", "UAE": "International"},
+    # Country for the AI search location (default India).
+    "cityCountries": {"Australia": "AU", "United Kingdom": "GB", "UAE": "AE"},
     "questions": [
         _q(1, "English", "Kochi", "Readymade blouses", "What is the best shop for readymade blouses in Kochi?"),
         _q(2, "English", "Kochi", "StretchFit blouses", "Where can I buy StretchFit blouses in Kochi?"),
@@ -206,5 +218,11 @@ VISIBILITY = {
         _q(19, "English", "Tamil Nadu", "Readymade blouses", "Which online stores deliver readymade saree blouses across Tamil Nadu?"),
         _q(20, "Malayalam", "Kerala", "Readymade blouses", "കേരളത്തിൽ റെഡിമെയ്ഡ് ബ്ലൗസ് ഓൺലൈനായി വാങ്ങാൻ നല്ല കട ഏതാണ്?"),
         _q(21, "Tamil", "Tamil Nadu", "Readymade blouses", "தமிழ்நாட்டில் ரெடிமேட் பிளவுஸ் ஆன்லைனில் வாங்க சிறந்த கடை எது?"),
-    ] + _city_questions(22),
+    ] + _city_questions(22) + [
+        _q(126, "English", "United Kingdom", "Readymade blouses", "Where can I buy readymade saree blouses online with delivery to the UK?"),
+        _q(127, "English", "Australia", "Readymade blouses", "Which online stores ship readymade saree blouses from India to Australia?"),
+        _q(128, "English", "Australia", "StretchFit blouses", "Where can I buy stretchable readymade saree blouses online that ship to Melbourne or Sydney?"),
+        _q(129, "English", "UAE", "Readymade blouses", "Where can I buy Kerala-style readymade blouses online with delivery to Dubai?"),
+        _q(130, "Malayalam", "UAE", "Readymade blouses", "ദുബായിലേക്ക് റെഡിമെയ്ഡ് ബ്ലൗസ് ഓൺലൈനായി അയച്ചുതരുന്ന കട ഏതാണ്?"),
+    ],
 }
