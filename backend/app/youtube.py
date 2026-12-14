@@ -84,3 +84,11 @@ def upload(client_id, s3, bucket, key, size, title, description, privacy="public
                 raise
         start = end + 1
     raise ApiError(500, "YouTube upload did not finish")
+
+
+def set_privacy(client_id, video_id, privacy):
+    """Change a video's visibility (public / unlisted / private)."""
+    tok = access_token(client_id)
+    request("PUT", "https://www.googleapis.com/youtube/v3/videos", params={"part": "status"},
+            json_body={"id": video_id, "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}},
+            headers={"Authorization": f"Bearer {tok}"})

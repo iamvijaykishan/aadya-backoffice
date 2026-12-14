@@ -36,6 +36,27 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("testAlert"):
         # Manual check that WhatsApp alerts work: invoke with {"testAlert": "message"}.
         return {"sent": social.notify(config.get("app"), "alert", {"message": str(event["testAlert"])})}
+    if isinstance(event, dict) and event.get("ytReplace"):
+        # Replace a blocked YouTube Short (e.g. music copyright claim) with another file; the old one is made private.
+        from . import captions, youtube
+        job = event["ytReplace"]
+        r = social.get_reel(job["reelId"])
+        if job.get("title"):
+            r["title"] = job["title"]
+        app = config.get("app")
+        cid = app.get("googleClientId")
+        steps = r.setdefault("steps", {})
+        yt = steps.setdefault("yt", {})
+        old = yt.get("videoId")
+        if old and job.get("hideOld", True):
+            youtube.set_privacy(cid, old, "private")
+        size = social.head(job["key"])["ContentLength"]
+        new_id = youtube.upload(cid, social.s3(), social.BUCKET, job["key"], size, captions.youtube_title(r),
+                                social.caption_text(r), config.get("social").get("youtubePrivacy", "public"))
+        yt.update({"videoId": new_id, "state": "done", "replaced": (yt.get("replaced") or []) + ([old] if old else []),
+                   "file": job["key"], "note": job.get("note", "")})
+        social.save_reel(r)
+        return {"old": old, "new": new_id}
     if isinstance(event, dict) and event.get("visDraft"):
         from . import drafts
         d = drafts.run_draft(event["visDraft"], bool(event.get("more")))
