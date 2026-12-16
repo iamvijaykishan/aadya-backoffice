@@ -93,6 +93,13 @@ def create_post(client_id, loc, text, photo_url, button):
     return {"name": d.get("name"), "url": d.get("searchUrl")}
 
 
+def set_post_photo(client_id, loc, post_name, photo_url):
+    """Replace the photo on an existing Update post (e.g. a bad cover frame)."""
+    d = request("PATCH", f"{V4}/{post_name}?updateMask=media", headers=_token(client_id),
+                json_body={"media": [{"mediaFormat": "PHOTO", "sourceUrl": photo_url}]})
+    return {"name": d.get("name"), "state": d.get("state")}
+
+
 _PHONE = re.compile(r"\+?\d[\d\s-]{8,}\d")
 
 

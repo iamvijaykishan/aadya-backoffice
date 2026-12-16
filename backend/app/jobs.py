@@ -39,6 +39,24 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("ytStatus"):
         from . import youtube
         return {v: youtube.video_status(config.get("app").get("googleClientId"), v) for v in event["ytStatus"]}
+    if isinstance(event, dict) and event.get("gbpPhoto"):
+        # Replace the photo on a reel's Google posts: {"gbpPhoto": {"reelId": ..., "key": S3 key of the new cover}}.
+        from . import gbp
+        job = event["gbpPhoto"]
+        app, s = config.get("app"), config.get("social")
+        r = social.get_reel(job["reelId"])
+        url = social.download_url(job["key"], 6 * 3600)
+        locs = {l["name"]: l for l in (s.get("google") or {}).get("locations") or []}
+        out = {}
+        for name, res in (r.get("google") or {}).items():
+            if res.get("post") and name in locs:
+                try:
+                    out[res.get("store") or name] = gbp.set_post_photo(app.get("googleClientId"), locs[name], res["post"], url)
+                except Exception as e:
+                    out[res.get("store") or name] = {"error": str(e)[:300]}
+        r["googleClip"] = dict(r.get("googleClip") or {}, coverKey=job["key"])
+        social.save_reel(r)
+        return out
     if isinstance(event, dict) and event.get("ytReplace"):
         # Replace a blocked YouTube Short (e.g. music copyright claim) with another file; the old one is made private.
         from . import captions, youtube
