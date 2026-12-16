@@ -84,7 +84,7 @@ export default function SocialSettings() {
             </div>
             {(g.locations || []).map((l) => (
               <div key={l.name} className="gstore">
-                <label className="check"><input type="checkbox" checked={l.enabled !== false} onChange={(e) => setLoc(l.name, { enabled: e.target.checked })} />{l.title}</label>
+                <label className="check"><input type="checkbox" checked={l.enabled !== false} onChange={(e) => setLoc(l.name, { enabled: e.target.checked })} />{l.title}{l.address && <span className="small muted"> · {l.address}</span>}</label>
                 <label className="field">Short name<input value={l.label || ''} placeholder="Temple Street" onChange={(e) => setLoc(l.name, { label: e.target.value })} /></label>
                 <label className="field">Line added to its posts<input value={l.storeLine || ''} onChange={(e) => setLoc(l.name, { storeLine: e.target.value })} /></label>
               </div>
@@ -98,7 +98,6 @@ export default function SocialSettings() {
             </div>
             <label className="field">Post at<select value={g.hour} onChange={(e) => setG({ hour: Number(e.target.value) })}>
               {[9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((h) => <option key={h} value={h}>{h > 12 ? h - 12 : h}:00 {h >= 12 ? 'PM' : 'AM'}</option>)}</select></label>
-            <div className="note warn small">Google has to approve this app's access to Business Profiles once (a free form). Until then, connecting works but posts will fail.</div>
           </section>
           <section className="card">
             <div className="row between"><h3>WhatsApp alerts (Wati)</h3><Status ok={c.wati.configured}>{c.wati.configured ? 'Connected' : 'Not set'}</Status></div>
