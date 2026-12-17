@@ -15,6 +15,7 @@ import Queue from './pages/Queue.jsx'
 import Library from './pages/Library.jsx'
 import SocialSettings from './pages/SocialSettings.jsx'
 import Editor from './pages/Editor.jsx'
+import IntlShipping from './pages/IntlShipping.jsx'
 import Visibility, { VisAnswers, VisAudit, VisFixes, VisSetup } from './pages/Visibility.jsx'
 
 function Login({ cfg, onIn }) {
@@ -55,6 +56,7 @@ function Shell({ cfg, user, onOut, children }) {
   const inRoster = loc.pathname.startsWith('/roster')
   const inSocial = loc.pathname.startsWith('/social')
   const inVis = loc.pathname.startsWith('/visibility')
+  const inShip = loc.pathname.startsWith('/intl-shipping')
   return (
     <div className="shell">
       <aside className="side" aria-label="Main menu">
@@ -62,6 +64,7 @@ function Shell({ cfg, user, onOut, children }) {
         <NavLink className={'nav' + (inRoster ? ' active' : '')} to="/roster">{t('roster')}</NavLink>
         <NavLink className={'nav' + (inSocial ? ' active' : '')} to="/social">{t('social')}</NavLink>
         <NavLink className={'nav' + (inVis ? ' active' : '')} to="/visibility">{t('visibility')}</NavLink>
+        <NavLink className={'nav' + (inShip ? ' active' : '')} to="/intl-shipping">{t('intlShip')}</NavLink>
         <div className="bottom">
           <div className="langs" role="group" aria-label="Language">
             {LANGS.map(([k, label]) => <button key={k} className={lang === k ? 'on' : ''} onClick={() => setLang(k)}>{label}</button>)}
@@ -117,6 +120,7 @@ export default function App() {
           <Route path="/visibility/fixes" element={<VisFixes />} />
           <Route path="/visibility/audit" element={<VisAudit />} />
           <Route path="/visibility/setup" element={<VisSetup />} />
+          <Route path="/intl-shipping" element={<IntlShipping />} />
           <Route path="*" element={<Navigate to="/roster" replace />} />
         </Routes>
       </Shell>

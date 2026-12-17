@@ -1095,3 +1095,31 @@ def shoot_share_file(ev, token, name, **_):
         "get_object", ExpiresIn=6 * 3600,
         Params={"Bucket": SHOOTS_BUCKET, "Key": key, "ResponseContentDisposition": f'attachment; filename="{name}"'})
     return {"statusCode": 302, "headers": {"location": url, "cache-control": "no-store"}, "body": ""}
+
+
+# ---------------- international shipping quotes (retail customers) ----------------
+
+@route("GET", "/api/intl-shipping")
+def intl_shipping_get(ev, **_):
+    from . import shipping
+    return shipping.get()
+
+
+@route("PUT", "/api/intl-shipping/settings")
+def intl_shipping_settings(ev, **_):
+    from . import shipping
+    return shipping.save_settings(body_of(ev))
+
+
+@route("POST", "/api/intl-shipping/rates")
+def intl_shipping_rates(ev, **_):
+    import base64
+    from . import shipping
+    d = body_of(ev)
+    courier = (d.get("courier") or "India Post").strip()
+    try:
+        data = base64.b64decode(d["file"].split(",")[-1])
+    except Exception:
+        raise HttpError(400, "Couldn't read the uploaded file.")
+    by = ((ev.get("_user") or {}).get("email")) or ""
+    return shipping.save_rates(courier, data, d.get("filename") or "rates.xlsx", by)

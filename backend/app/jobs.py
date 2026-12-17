@@ -39,6 +39,12 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("ytStatus"):
         from . import youtube
         return {v: youtube.video_status(config.get("app").get("googleClientId"), v) for v in event["ytStatus"]}
+    if isinstance(event, dict) and event.get("intlRates"):
+        # Load a courier rate sheet: {"intlRates": {"courier": "India Post", "file": base64, "filename": ...}}
+        import base64
+        from . import shipping
+        j = event["intlRates"]
+        return shipping.save_rates(j.get("courier", "India Post"), base64.b64decode(j["file"]), j.get("filename", "rates.xlsx"), "setup")
     if isinstance(event, dict) and event.get("shootShare"):
         # Share link for a raw shoot folder: {"shootShare": {"folder": "16Dec2026", "days": 7}}
         from .api import create_shoot_share

@@ -175,3 +175,8 @@ table.t td { padding: 9px 8px; border-bottom: 1px solid var(--surface); vertical
 /* AI Visibility: compact controls inside rows and tables */
 .row > select, td > select { width: auto; }
 td > input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; accent-color: var(--brand); }
+
+table.quote { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.quote td { padding: 8px 4px; border-bottom: 1px solid var(--surface); }
+table.quote td.num { text-align: right; white-space: nowrap; }
+table.quote tr.total td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 0; font-size: 16px; }
