@@ -1017,3 +1017,81 @@ def handler(event, context):
     except Exception:
         traceback.print_exc()
         return response(500, {"error": "Something went wrong. Try again."})
+
+
+# ---------------- raw shoot share links (no login, for the video editor) ----------------
+
+SHOOTS_BUCKET = os.environ.get("SHOOTS_BUCKET", "aadya-reels-shoots")
+
+
+def create_shoot_share(folder, days=7, base="https://post.goaadya.com"):
+    folder = folder.strip("/") + "/"
+    token = new_id("s_") + new_id("")
+    expires = iso(now_ist() + dt.timedelta(days=int(days)))
+    db.put("SHOOTSHARE", token, {"folder": folder, "expires": expires, "created": iso(now_ist())})
+    return {"url": f"{base.rstrip('/')}/api/s/{token}", "expires": expires, "folder": folder}
+
+
+def _share_ok(token):
+    s = db.get("SHOOTSHARE", token)
+    if not s or s.get("expires", "") < iso(now_ist()):
+        raise HttpError(403, "This link has expired. Ask AADYA for a new one.")
+    return s
+
+
+def _shoot_files(folder):
+    out, tok = [], None
+    while True:
+        p = {"Bucket": SHOOTS_BUCKET, "Prefix": folder}
+        if tok:
+            p["ContinuationToken"] = tok
+        r = social.s3().list_objects_v2(**p)
+        out += [(o["Key"], o["Size"]) for o in r.get("Contents", []) if not o["Key"].endswith("/")]
+        tok = r.get("NextContinuationToken")
+        if not tok:
+            return out
+
+
+@route("POST", "/api/shoot-shares")
+def shoot_share_new(ev, **_):
+    d = body_of(ev)
+    return create_shoot_share(d["folder"], d.get("days", 7), _base_url(ev))
+
+
+@route("GET", "/api/s/{token}", public=True)
+def shoot_share_page(ev, token, **_):
+    import html
+    try:
+        s = _share_ok(token)
+    except HttpError as e:
+        return {"statusCode": 403, "headers": {"content-type": "text/html; charset=utf-8"},
+                "body": f"<p style='font-family:sans-serif;padding:24px'>{html.escape(str(e))}</p>"}
+    files = _shoot_files(s["folder"])
+    total = sum(sz for _, sz in files)
+    rows = "".join(
+        f"<tr><td>{html.escape(k.split('/')[-1])}</td><td>{sz / 1e6:,.0f} MB</td>"
+        f"<td><a class='b' href='/api/s/{token}/{html.escape(k.split('/')[-1])}'>Download</a></td></tr>"
+        for k, sz in files)
+    app = config.get("app")
+    page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{html.escape(app.get('appName', 'AADYA'))} – raw clips</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;padding:24px 16px;color:#1b2b2b}}
+img{{height:44px}}table{{width:100%;border-collapse:collapse;margin-top:12px}}td{{padding:8px 6px;border-bottom:1px solid #e5ecec}}
+.b{{background:#0f5c5c;color:#fff;padding:6px 12px;border-radius:6px;text-decoration:none;font-size:14px}}.m{{color:#667;font-size:14px}}</style></head>
+<body><img src="{html.escape(app.get('logoUrl') or '/brand/logo.png')}" alt="AADYA"><h1>Raw clips · {html.escape(s['folder'].rstrip('/'))}</h1>
+<p class="m">{len(files)} clips, {total / 1e9:.1f} GB. Link valid until {html.escape(s['expires'][:10])}.
+After editing, put the finished reels in the AADYA inbox as usual.</p>
+<table>{rows}</table></body></html>"""
+    return {"statusCode": 200, "headers": {"content-type": "text/html; charset=utf-8", "cache-control": "no-store"}, "body": page}
+
+
+@route("GET", "/api/s/{token}/{name}", public=True)
+def shoot_share_file(ev, token, name, **_):
+    s = _share_ok(token)
+    key = s["folder"] + name
+    if name not in {k.split("/")[-1] for k, _ in _shoot_files(s["folder"])}:
+        raise HttpError(404, "File not found")
+    url = social.s3().generate_presigned_url(
+        "get_object", ExpiresIn=6 * 3600,
+        Params={"Bucket": SHOOTS_BUCKET, "Key": key, "ResponseContentDisposition": f'attachment; filename="{name}"'})
+    return {"statusCode": 302, "headers": {"location": url, "cache-control": "no-store"}, "body": ""}

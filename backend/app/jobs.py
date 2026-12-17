@@ -39,6 +39,11 @@ def tick(event=None, context=None):
     if isinstance(event, dict) and event.get("ytStatus"):
         from . import youtube
         return {v: youtube.video_status(config.get("app").get("googleClientId"), v) for v in event["ytStatus"]}
+    if isinstance(event, dict) and event.get("shootShare"):
+        # Share link for a raw shoot folder: {"shootShare": {"folder": "16Dec2026", "days": 7}}
+        from .api import create_shoot_share
+        j = event["shootShare"]
+        return create_shoot_share(j["folder"], j.get("days", 7))
     if isinstance(event, dict) and event.get("gbpPhoto"):
         # Replace the photo on a reel's Google posts: {"gbpPhoto": {"reelId": ..., "key": S3 key of the new cover}}.
         from . import gbp
