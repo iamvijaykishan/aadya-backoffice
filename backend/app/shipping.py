@@ -138,3 +138,46 @@ def save_rates(courier, data, filename, by):
     couriers[courier] = {"countries": countries, "file": filename, "uploadedAt": iso(now_ist()), "by": by}
     db.put("CONFIG", "intlshipping", {**db.strip(item), "couriers": couriers})
     return {"courier": courier, "countries": len(countries), "file": filename}
+
+
+def where(place, courier="India Post"):
+    """Which country on the courier's rate sheet a town, city or region is in. Answers are cached."""
+    import json as _json
+    from .captions import ai_key
+    from .http import request
+    place = " ".join(str(place or "").split())[:80]
+    if len(place) < 2:
+        raise HttpError(400, "Type a place name")
+    names = [c["country"] for c in (get()["couriers"].get(courier) or {}).get("countries", [])]
+    if not names:
+        raise HttpError(400, "Upload a rate sheet first")
+    norm = place.lower()
+    hit = db.get("PLACE", norm)
+    if hit and hit.get("country") in names:
+        return {"place": place, "country": hit["country"], "region": hit.get("region", ""), "cached": True}
+    key = ai_key()
+    if not key:
+        raise HttpError(400, "Add an Anthropic API key (aadya/anthropic) to look up places")
+    prompt = (
+        "A customer of an Indian clothing shop gave this delivery place: " + _json.dumps(place) + ". "
+        "Which country is it in? Choose the country ONLY from this list, spelled exactly as listed: "
+        + _json.dumps(names, ensure_ascii=False) + ". "
+        "Return ONLY JSON: {\"country\": exact name from the list, or \"\" if unsure or the place is in India; "
+        "\"region\": state, province or emirate in English, or \"\"; \"sure\": true or false}. "
+        "If the name could be in more than one country, pick the most likely one for an Indian diaspora customer and set sure to false."
+    )
+    r = request("POST", "https://api.anthropic.com/v1/messages",
+                json_body={"model": "claude-haiku-4-5", "max_tokens": 120,
+                           "messages": [{"role": "user", "content": prompt}]},
+                headers={"x-api-key": key, "anthropic-version": "2023-06-01"}, timeout=25)
+    text = "".join(b.get("text", "") for b in r.get("content", [])).strip()
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        d = _json.loads(m.group(0) if m else text)
+    except ValueError:
+        raise HttpError(502, "Couldn't work out the country. Pick it from the list.")
+    country = d.get("country") if d.get("country") in names else ""
+    out = {"place": place, "country": country, "region": str(d.get("region") or "")[:60], "sure": bool(d.get("sure"))}
+    if country and out["sure"]:
+        db.put("PLACE", norm, {"country": country, "region": out["region"], "at": iso(now_ist())})
+    return out

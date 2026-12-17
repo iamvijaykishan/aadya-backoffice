@@ -26,17 +26,31 @@ export default function IntlShipping() {
   const [blouses, setBlouses] = useState(1)
   const [extraGrams, setExtraGrams] = useState(0)
   const [settings, setSettings] = useState(null)
+  const [found, setFound] = useState(null) // place lookup: { place, country, region, sure } or { place, loading } or { place, error }
   useEffect(() => { if (data.data) setSettings(data.data.settings) }, [data.data])
 
   const couriers = data.data?.couriers || {}
   const sheet = couriers[courier]
   const countries = sheet?.countries || []
-  const matches = useMemo(() => {
+  const direct = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return countries
     const alias = ALIASES[q]
     return countries.filter((c) => c.country.toLowerCase().includes(q) || c.country === alias)
   }, [query, countries])
+  // A town or region that isn't a country name: ask the app which country it's in.
+  useEffect(() => {
+    const q = query.trim()
+    if (direct.length || q.length < 3 || !countries.length) { setFound(null); return undefined }
+    setFound({ place: q, loading: true })
+    const id = setTimeout(() => {
+      api('/intl-shipping/where', { query: { place: q, courier } })
+        .then((r) => setFound(r.country ? r : { place: q, error: t('placeNotFound') }))
+        .catch((e) => setFound({ place: q, error: e.message }))
+    }, 700)
+    return () => clearTimeout(id)
+  }, [query, direct.length, courier]) // eslint-disable-line react-hooks/exhaustive-deps
+  const matches = direct.length ? direct : countries.filter((c) => found?.country === c.country)
   useEffect(() => {
     if (matches.length && !matches.some((c) => c.country === country)) setCountry(matches[0].country)
   }, [matches]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -105,6 +119,9 @@ export default function IntlShipping() {
           <label className="field">{t('country')}
             <input value={query} placeholder={t('countrySearch')} onChange={(e) => setQuery(e.target.value)} />
           </label>
+          {found?.loading && <div className="small muted">{t('placeLooking')} “{found.place}”…</div>}
+          {found?.country && <div className={'note ' + (found.sure ? 'teal' : 'warn')}>{found.place} → <b>{found.country}</b>{found.region ? ` (${found.region})` : ''}{found.sure ? '' : ' · ' + t('placeCheck')}</div>}
+          {found?.error && <div className="note warn">{found.error}</div>}
           <select aria-label={t('country')} value={country} onChange={(e) => setCountry(e.target.value)} size={Math.min(6, Math.max(2, matches.length))}>
             {matches.map((x) => <option key={x.country} value={x.country}>{x.country}</option>)}
           </select>

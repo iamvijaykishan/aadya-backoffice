@@ -18,13 +18,13 @@ const T = {
     connections: 'Connections', preview: 'Preview', status: 'Status', home: 'Home site', phone: 'WhatsApp number',
     intlShip: 'Intl Shipping Charges', intlShipSub: 'Work out the shipping charge to quote for an international order.',
     retailOnly: 'For retail customers only (orders on WhatsApp or Instagram).', quote: 'Quote', courier: 'Courier', service: 'Service',
-    standard: 'Standard (Air Parcel)', express: 'Express (Speed Post)', country: 'Country', countrySearch: 'Type a country, e.g. UK, UAE, Australia',
+    standard: 'Standard (Air Parcel)', express: 'Express (Speed Post)', country: 'Country', countrySearch: 'Type a country or a city, e.g. UK, Dubai, Perth',
     blouses: 'Number of blouses', otherGrams: 'Other items (grams)', weight: 'Parcel weight', courierCharge: 'Courier charge',
     packing: 'Packing', tax: 'Tax', onCourier: 'on courier charge', total: 'Total to quote', copyQuote: 'Copy quote for WhatsApp',
     copied: 'Quote copied', deliveryDays: 'Delivery', days: 'days after dispatch, plus customs', expressNotRunning: 'India Post Express (Speed Post) is not running to this country. Use Standard.',
     overLimit: 'Too heavy for this service. Limit:', noRates: 'No rate sheet uploaded for this courier yet.', charges: 'Charges',
     blouseGrams: 'Weight per blouse (g)', saved: 'Saved', rateSheet: 'Rate sheet', countries: 'countries', uploadRates: 'Upload new rate sheet (.xlsx)',
-    rateSheetHelp: 'Use the same Excel layout as the India Post sheet. The new rates replace the old ones straight away.', ratesUploaded: 'Rates updated'
+    rateSheetHelp: 'Use the same Excel layout as the India Post sheet. The new rates replace the old ones straight away.', ratesUploaded: 'Rates updated', placeLooking: 'Finding the country for', placeCheck: 'please confirm with the customer', placeNotFound: "Couldn't tell which country that is. Type the country name instead."
   },
   ml: {
     visibility: 'AI വിസിബിലിറ്റി', visOverview: 'അവലോകനം', visAnswers: 'AI ഉത്തരങ്ങൾ', visFixes: 'ചെയ്യേണ്ടവ', visAudit: 'സ്റ്റോർ ഓഡിറ്റ്',
@@ -48,7 +48,7 @@ const T = {
     copied: 'കോപ്പി ചെയ്തു', deliveryDays: 'ഡെലിവറി', days: 'ദിവസം (കസ്റ്റംസ് സമയം പുറമെ)', expressNotRunning: 'ഈ രാജ്യത്തേക്ക് സ്പീഡ് പോസ്റ്റ് ഇല്ല. സ്റ്റാൻഡേർഡ് ഉപയോഗിക്കുക.',
     overLimit: 'ഈ സർവീസിന് ഭാരം കൂടുതലാണ്. പരിധി:', noRates: 'ഈ കൊറിയറിന്റെ നിരക്ക് ഷീറ്റ് ഇതുവരെ ഇല്ല.', charges: 'ചാർജുകൾ',
     blouseGrams: 'ഒരു ബ്ലൗസിന്റെ ഭാരം (ഗ്രാം)', saved: 'സേവ് ചെയ്തു', rateSheet: 'നിരക്ക് ഷീറ്റ്', countries: 'രാജ്യങ്ങൾ', uploadRates: 'പുതിയ നിരക്ക് ഷീറ്റ് അപ്‌ലോഡ് ചെയ്യുക (.xlsx)',
-    rateSheetHelp: 'ഇന്ത്യ പോസ്റ്റ് ഷീറ്റിന്റെ അതേ രൂപത്തിലുള്ള എക്സൽ ഉപയോഗിക്കുക. പുതിയ നിരക്കുകൾ ഉടൻ നിലവിൽ വരും.', ratesUploaded: 'നിരക്കുകൾ പുതുക്കി'
+    rateSheetHelp: 'ഇന്ത്യ പോസ്റ്റ് ഷീറ്റിന്റെ അതേ രൂപത്തിലുള്ള എക്സൽ ഉപയോഗിക്കുക. പുതിയ നിരക്കുകൾ ഉടൻ നിലവിൽ വരും.', ratesUploaded: 'നിരക്കുകൾ പുതുക്കി', placeLooking: 'രാജ്യം കണ്ടെത്തുന്നു:', placeCheck: 'കസ്റ്റമറോട് ഉറപ്പാക്കുക', placeNotFound: 'ഏത് രാജ്യമാണെന്ന് കണ്ടെത്താനായില്ല. രാജ്യത്തിന്റെ പേര് ടൈപ്പ് ചെയ്യുക.'
   },
   hi: {
     visibility: 'AI विज़िबिलिटी', visOverview: 'सारांश', visAnswers: 'AI जवाब', visFixes: 'सुधार सूची', visAudit: 'स्टोर ऑडिट',
@@ -72,7 +72,7 @@ const T = {
     copied: 'कॉपी हो गया', deliveryDays: 'डिलीवरी', days: 'दिन (कस्टम्स का समय अलग)', expressNotRunning: 'इस देश के लिए स्पीड पोस्ट उपलब्ध नहीं है। स्टैंडर्ड चुनें।',
     overLimit: 'इस सेवा के लिए वज़न ज़्यादा है। सीमा:', noRates: 'इस कूरियर की रेट शीट अभी अपलोड नहीं हुई है।', charges: 'चार्ज',
     blouseGrams: 'एक ब्लाउज़ का वज़न (ग्राम)', saved: 'सेव हो गया', rateSheet: 'रेट शीट', countries: 'देश', uploadRates: 'नई रेट शीट अपलोड करें (.xlsx)',
-    rateSheetHelp: 'इंडिया पोस्ट शीट जैसी ही एक्सेल फ़ाइल इस्तेमाल करें। नए रेट तुरंत लागू हो जाते हैं।', ratesUploaded: 'रेट अपडेट हो गए'
+    rateSheetHelp: 'इंडिया पोस्ट शीट जैसी ही एक्सेल फ़ाइल इस्तेमाल करें। नए रेट तुरंत लागू हो जाते हैं।', ratesUploaded: 'रेट अपडेट हो गए', placeLooking: 'देश ढूंढ रहे हैं:', placeCheck: 'ग्राहक से पुष्टि करें', placeNotFound: 'यह किस देश में है, पता नहीं चला। देश का नाम लिखें।'
   }
 }
 

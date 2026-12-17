@@ -1123,3 +1123,10 @@ def intl_shipping_rates(ev, **_):
         raise HttpError(400, "Couldn't read the uploaded file.")
     by = ((ev.get("_user") or {}).get("email")) or ""
     return shipping.save_rates(courier, data, d.get("filename") or "rates.xlsx", by)
+
+
+@route("GET", "/api/intl-shipping/where")
+def intl_shipping_where(ev, **_):
+    from . import shipping
+    q = ev.get("queryStringParameters") or {}
+    return shipping.where(q.get("place"), q.get("courier") or "India Post")
